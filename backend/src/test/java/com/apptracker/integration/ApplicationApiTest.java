@@ -102,7 +102,7 @@ class ApplicationApiTest extends IntegrationTestBase {
     void createWithUnknownStatusIsABadRequest() throws Exception {
         mvc.perform(withJson(as(user, post("/api/apps")), Map.of("company", "A", "role", "B", "status", "NOPE")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Validation failed"));
+                .andExpect(jsonPath("$.message").value("Invalid status"));
     }
 
     @ParameterizedTest

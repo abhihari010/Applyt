@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import com.apptracker.model.EmailVerificationToken;
 
 public interface VerifyEmailTokenRepository extends JpaRepository<EmailVerificationToken, UUID> {
-    EmailVerificationToken findByToken(String token);
+    EmailVerificationToken findByTokenHash(String tokenHash);
     EmailVerificationToken findByUserId(UUID userId);
     void deleteByUserId(UUID userId);
 }

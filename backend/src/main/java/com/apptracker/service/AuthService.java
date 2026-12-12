@@ -1,6 +1,5 @@
 package com.apptracker.service;
 
-import com.apptracker.dto.AuthResponse;
 import com.apptracker.dto.RegisterResponse;
 import com.apptracker.dto.UserDTO;
 import com.apptracker.exception.UnverifiedEmailException;
@@ -10,7 +9,7 @@ import com.apptracker.model.User;
 import com.apptracker.repository.AttachmentRepository;
 import com.apptracker.repository.UserRepository;
 import com.apptracker.repository.VerifyEmailTokenRepository;
-import com.apptracker.security.JwtUtil;
+import com.apptracker.util.TokenUtils;
 import com.apptracker.util.AppLogger;
 import com.apptracker.util.ValidationUtils;
 
@@ -32,20 +31,18 @@ public class AuthService {
     private final AttachmentRepository attachmentRepo;
     private final EmailService emailService;
     private final R2StorageService r2StorageService;
-    private final JwtUtil jwtUtil;
     private final VerifyEmailTokenRepository emailVerificationTokenRepository;
     private final String frontendUrl;
     private final BCryptPasswordEncoder pwEncoder = new BCryptPasswordEncoder();
 
     public AuthService(UserRepository userRepo, AttachmentRepository attachmentRepo,
             EmailService emailService, R2StorageService r2StorageService,
-            JwtUtil jwtUtil, VerifyEmailTokenRepository emailVerificationTokenRepository,
+            VerifyEmailTokenRepository emailVerificationTokenRepository,
             @Value("${app.frontend-url}") String frontendUrl) {
         this.userRepo = userRepo;
         this.attachmentRepo = attachmentRepo;
         this.emailService = emailService;
         this.r2StorageService = r2StorageService;
-        this.jwtUtil = jwtUtil;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
         this.frontendUrl = frontendUrl;
     }
@@ -74,17 +71,7 @@ public class AuthService {
         user.setEmailVerified(false);
         User saved = userRepo.save(user);
 
-        // Create and save verification token (15 minute expiration)
-        EmailVerificationToken verificationToken = new EmailVerificationToken();
-        verificationToken.setId(UUID.randomUUID());
-        verificationToken.setToken(UUID.randomUUID().toString());
-        verificationToken.setUserId(saved.getId());
-        verificationToken.setCreatedAt(OffsetDateTime.now());
-        verificationToken.setExpiresAt(OffsetDateTime.now().plus(15, java.time.temporal.ChronoUnit.MINUTES));
-        emailVerificationTokenRepository.save(verificationToken);
-
-        // Send verification email
-        sendVerificationEmail(saved.getEmail(), verificationToken.getToken(), sanitizedName);
+        issueVerificationToken(saved.getId(), saved.getEmail(), sanitizedName);
 
         return new RegisterResponse("Registration successful. Please check your email to verify your account.");
 
@@ -95,7 +82,7 @@ public class AuthService {
      * The unverified-email exception must not roll back the replacement token whose link was just emailed.
      */
     @Transactional(noRollbackFor = UnverifiedEmailException.class)
-    public AuthResponse login(String email, String password) {
+    public UserDTO login(String email, String password) {
         User user = userRepo.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid credentials"));
 
@@ -116,8 +103,7 @@ public class AuthService {
                     email);
         }
 
-        String token = jwtUtil.generateToken(user.getId());
-        return new AuthResponse(token, buildUserDTO(user));
+        return buildUserDTO(user);
     }
 
     /**
@@ -247,7 +233,7 @@ public class AuthService {
      */
     @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void verifyEmail(String token) {
-        EmailVerificationToken verificationToken = emailVerificationTokenRepository.findByToken(token);
+        EmailVerificationToken verificationToken = emailVerificationTokenRepository.findByTokenHash(TokenUtils.sha256Hex(token));
         if (verificationToken == null) {
             throw new IllegalArgumentException("Invalid verification token");
         }
@@ -274,9 +260,8 @@ public class AuthService {
     }
 
     /**
-     * Generate a new verification token for a user (for resending email)
-     * If user has a valid (non-expired) token, resend that one
-     * If token is expired, create a new one
+     * Send a fresh verification link, replacing any earlier one. Only the token's hash is stored,
+     * so an earlier link can't be resent.
      */
     public void generateNewVerificationToken(String email) {
         User user = userRepo.findByEmail(email)
@@ -286,30 +271,24 @@ public class AuthService {
             throw new IllegalArgumentException("Email is already verified");
         }
 
-        // Check if user has an existing, non-expired token
         EmailVerificationToken existingToken = emailVerificationTokenRepository.findByUserId(user.getId());
-
-        if (existingToken != null && OffsetDateTime.now().isBefore(existingToken.getExpiresAt())) {
-            // Token is still valid, just resend the email with the existing token
-            sendVerificationEmail(user.getEmail(), existingToken.getToken(), user.getName());
-            return;
-        }
-
-        // Token is expired or doesn't exist, create a new one
         if (existingToken != null) {
             emailVerificationTokenRepository.delete(existingToken);
         }
+        issueVerificationToken(user.getId(), user.getEmail(), user.getName());
+    }
 
+    /** Store a 15-minute verification token as a hash and email the raw token. */
+    private void issueVerificationToken(UUID userId, String email, String name) {
+        String token = TokenUtils.randomToken();
         EmailVerificationToken verificationToken = new EmailVerificationToken();
         verificationToken.setId(UUID.randomUUID());
-        verificationToken.setToken(UUID.randomUUID().toString());
-        verificationToken.setUserId(user.getId());
+        verificationToken.setTokenHash(TokenUtils.sha256Hex(token));
+        verificationToken.setUserId(userId);
         verificationToken.setCreatedAt(OffsetDateTime.now());
         verificationToken.setExpiresAt(OffsetDateTime.now().plus(15, java.time.temporal.ChronoUnit.MINUTES));
         emailVerificationTokenRepository.save(verificationToken);
-
-        // Send verification email
-        sendVerificationEmail(user.getEmail(), verificationToken.getToken(), user.getName());
+        sendVerificationEmail(email, token, name);
     }
 
     /**

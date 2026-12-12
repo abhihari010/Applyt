@@ -3,8 +3,7 @@ package com.apptracker.controller;
 import com.apptracker.dto.*;
 import com.apptracker.service.*;
 import com.apptracker.model.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -19,8 +18,6 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/apps")
 public class ApplicationController {
-
-    private static final Logger logger = LoggerFactory.getLogger(ApplicationController.class);
 
     private final ApplicationService applicationService;
     private final ImportService importService;
@@ -69,7 +66,6 @@ public class ApplicationController {
             @Valid @RequestBody CreateApplicationRequest request) {
 
         ApplicationDTO app = applicationService.createApplication(userId, request);
-        logger.info("Application created successfully with ID: {}", app.getId());
         return ResponseEntity.ok(app);
     }
 

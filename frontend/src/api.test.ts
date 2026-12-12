@@ -1,12 +1,14 @@
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import api from "./api";
+import api, { session } from "./api";
 
-let sent: InternalAxiosRequestConfig | undefined;
+let calls: InternalAxiosRequestConfig[] = [];
 
-function respondWith(status: number) {
+/** Fake server: `statusFor(url, callNumberForThatUrl)` picks each response's status. */
+function server(statusFor: (url: string, nth: number) => number) {
   api.defaults.adapter = async (config) => {
-    sent = config;
+    calls.push(config);
+    const status = statusFor(config.url!, calls.filter((c) => c.url === config.url).length);
     if (status >= 400) {
       throw new AxiosError("failed", "ERR", config, null, {
         status,
@@ -20,6 +22,8 @@ function respondWith(status: number) {
   };
 }
 
+const urls = () => calls.map((c) => c.url);
+
 const onPage = (pathname: string) => {
   const location = { pathname, href: pathname };
   vi.stubGlobal("location", location);
@@ -28,53 +32,62 @@ const onPage = (pathname: string) => {
 
 describe("api client", () => {
   beforeEach(() => {
-    sent = undefined;
+    calls = [];
+    session.mark();
   });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("sends the stored token as a Bearer header", async () => {
-    localStorage.setItem("app_token", "abc");
-    respondWith(200);
+  it("sends cookies and the CSRF header instead of a Bearer token", async () => {
+    server(() => 200);
     await api.get("/apps");
-    expect(sent?.headers.Authorization).toBe("Bearer abc");
+    expect(calls[0].withCredentials).toBe(true);
+    expect(calls[0].headers["X-Requested-With"]).toBe("XMLHttpRequest");
+    expect(calls[0].headers.Authorization).toBeUndefined();
   });
 
-  it("sends no Authorization header when signed out", async () => {
-    respondWith(200);
+  it("refreshes an expired session once and retries the request", async () => {
+    server((url, nth) => (url === "/apps" && nth === 1 ? 401 : 200));
     await api.get("/apps");
-    expect(sent?.headers.Authorization).toBeUndefined();
+    expect(urls()).toEqual(["/apps", "/auth/refresh", "/apps"]);
+    expect(session.exists()).toBe(true);
   });
 
-  it("clears the token and goes to login on a 401", async () => {
+  it("requests failing together share one refresh", async () => {
+    server((url, nth) => (url !== "/auth/refresh" && nth === 1 ? 401 : 200));
+    await Promise.all([api.get("/apps"), api.get("/reminders")]);
+    expect(urls().filter((u) => u === "/auth/refresh")).toHaveLength(1);
+  });
+
+  it("ends the session and goes to login when refreshing fails", async () => {
     const location = onPage("/dashboard");
-    localStorage.setItem("app_token", "expired");
-    respondWith(401);
+    server(() => 401);
 
     await expect(api.get("/apps")).rejects.toThrow();
 
-    expect(localStorage.getItem("app_token")).toBeNull();
+    expect(session.exists()).toBe(false);
     expect(location.href).toBe("/login");
   });
 
   it.each(["/login", "/signup"])("doesn't redirect a failed sign-in on %s", async (path) => {
     const location = onPage(path);
-    respondWith(401);
+    server(() => 401);
 
     await expect(api.post("/auth/login")).rejects.toThrow();
 
+    expect(urls()).toEqual(["/auth/login"]);
     expect(location.href).toBe(path);
   });
 
-  it("keeps the token on other errors", async () => {
+  it("keeps the session on other errors", async () => {
     const location = onPage("/dashboard");
-    localStorage.setItem("app_token", "abc");
-    respondWith(500);
+    server(() => 500);
 
     await expect(api.get("/apps")).rejects.toThrow();
 
-    expect(localStorage.getItem("app_token")).toBe("abc");
+    expect(urls()).toEqual(["/apps"]);
+    expect(session.exists()).toBe(true);
     expect(location.href).toBe("/dashboard");
   });
 });
