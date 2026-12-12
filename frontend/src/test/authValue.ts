@@ -15,7 +15,6 @@ export const testUser: User = {
 /** A signed-out AuthContext value; tests override only what they care about. */
 export const authValue = (overrides = {}) => ({
   user: null,
-  token: null,
   login: vi.fn(),
   oauthLogin: vi.fn(),
   register: vi.fn(),

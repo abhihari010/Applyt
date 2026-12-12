@@ -51,6 +51,7 @@ spring:
 
 spring.flyway:
   enabled: true
+  # Never let Flyway erase data: a migration mismatch should stop startup, not wipe the database.
   clean-disabled: true
   baseline-on-migrate: true
 
@@ -69,5 +70,9 @@ r2:
 
 app:
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
+  auth:
+    # Secure cookies need HTTPS. Browsers other than Safari treat http://localhost as secure too.
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    cookie-same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
   security:
     trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}

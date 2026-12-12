@@ -8,6 +8,7 @@ import com.apptracker.model.User;
 import com.apptracker.repository.AttachmentRepository;
 import com.apptracker.repository.NoteRepository;
 import com.apptracker.repository.VerifyEmailTokenRepository;
+import com.apptracker.util.TokenUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -32,6 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,7 +49,7 @@ class AuthApiTest extends IntegrationTestBase {
     }
 
     private ResultActions verifyEmail(String token) throws Exception {
-        return mvc.perform(post("/api/auth/verify-email").param("token", token));
+        return mvc.perform(browser(post("/api/auth/verify-email")).param("token", token));
     }
 
     private ResultActions login(String email, String password) throws Exception {
@@ -68,10 +70,11 @@ class AuthApiTest extends IntegrationTestBase {
         assertThat(saved.getPasswordHash()).isNotEqualTo(PASSWORD);
         assertThat(new BCryptPasswordEncoder().matches(PASSWORD, saved.getPasswordHash())).isTrue();
 
-        String token = verificationTokens.findByUserId(saved.getId()).getToken();
-        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendEmail(eq(email), eq("Verify Your Email"), body.capture());
-        assertThat(body.getValue()).contains("verify-email?token=" + token);
+        String token = emailedVerificationToken(email);
+        // Only the token's hash is stored, so a database leak can't be used to verify an address.
+        assertThat(verificationTokens.findByUserId(saved.getId()).getTokenHash())
+                .isEqualTo(TokenUtils.sha256Hex(token))
+                .isNotEqualTo(token);
     }
 
     @Test
@@ -107,17 +110,6 @@ class AuthApiTest extends IntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.email").value(user.getEmail()))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString(user.getPasswordHash()))));
-    }
-
-    @Test
-    void tokenFromLoginWorksAsABearerToken() throws Exception {
-        User user = verifiedUser();
-        String body = login(user.getEmail(), PASSWORD).andReturn().getResponse().getContentAsString();
-        String token = json.readTree(body).get("token").asText();
-
-        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value(user.getEmail()));
     }
 
     @Test
@@ -158,7 +150,7 @@ class AuthApiTest extends IntegrationTestBase {
     void verifyingEmailAllowsLogin() throws Exception {
         String email = uniqueEmail();
         register("New User", email, PASSWORD).andExpect(status().isOk());
-        String token = verificationTokens.findByUserId(users.findByEmail(email).orElseThrow().getId()).getToken();
+        String token = emailedVerificationToken(email);
 
         verifyEmail(token).andExpect(status().isOk());
 
@@ -172,6 +164,17 @@ class AuthApiTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.error").value("Invalid verification token"));
     }
 
+    /** The token from the most recent verification link emailed to this address. */
+    private String emailedVerificationToken(String email) {
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService, org.mockito.Mockito.atLeastOnce())
+                .sendEmail(eq(email), eq("Verify Your Email"), body.capture());
+        java.util.regex.Matcher link = java.util.regex.Pattern.compile("verify-email\\?token=([\\w-]+)")
+                .matcher(body.getValue());
+        assertThat(link.find()).isTrue();
+        return link.group(1);
+    }
+
     private EmailVerificationToken expireVerificationToken(String email) {
         User user = users.findByEmail(email).orElseThrow();
         EmailVerificationToken token = verificationTokens.findByUserId(user.getId());
@@ -183,32 +186,57 @@ class AuthApiTest extends IntegrationTestBase {
     void expiredVerificationTokenIsRejectedAndRemoved() throws Exception {
         String email = uniqueEmail();
         register("New User", email, PASSWORD).andExpect(status().isOk());
-        EmailVerificationToken token = expireVerificationToken(email);
+        String token = emailedVerificationToken(email);
+        expireVerificationToken(email);
 
-        verifyEmail(token.getToken())
+        verifyEmail(token)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Verification token has expired"));
 
         assertThat(users.findByEmail(email).orElseThrow().isEmailVerified()).isFalse();
-        assertThat(verificationTokens.findByToken(token.getToken())).isNull();
+        assertThat(verificationTokens.findByTokenHash(TokenUtils.sha256Hex(token))).isNull();
     }
 
     @Test
-    void resendReusesAStillValidTokenAndReplacesAnExpiredOne() throws Exception {
+    void linkEmailedAfterLoginWithAnExpiredTokenWorks() throws Exception {
         String email = uniqueEmail();
         register("New User", email, PASSWORD).andExpect(status().isOk());
-        User user = users.findByEmail(email).orElseThrow();
-        EmailVerificationToken original = verificationTokens.findByUserId(user.getId());
+        expireVerificationToken(email);
+        org.mockito.Mockito.clearInvocations(emailService);
+
+        login(email, PASSWORD).andExpect(status().isForbidden());
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendEmail(eq(email), eq("Verify Your Email"), body.capture());
+        java.util.regex.Matcher link = java.util.regex.Pattern.compile("verify-email\\?token=([\\w-]+)").matcher(body.getValue());
+        assertThat(link.find()).isTrue();
+
+        verifyEmail(link.group(1)).andExpect(status().isOk());
+    }
+
+    @Test
+    void verificationLinkUsesTheConfiguredFrontendUrl() throws Exception {
+        String email = uniqueEmail();
+        register("New User", email, PASSWORD).andExpect(status().isOk());
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendEmail(eq(email), eq("Verify Your Email"), body.capture());
+        assertThat(body.getValue()).contains("http://frontend.test/verify-email?token=");
+    }
+
+    @Test
+    void resendReplacesTheTokenSoOnlyTheNewestLinkWorks() throws Exception {
+        String email = uniqueEmail();
+        register("New User", email, PASSWORD).andExpect(status().isOk());
+        String first = emailedVerificationToken(email);
 
         mvc.perform(withJson(post("/api/auth/resend-verification-email"), Map.of("email", email)).with(freshIp()))
                 .andExpect(status().isOk());
-        assertThat(verificationTokens.findByUserId(user.getId()).getToken()).isEqualTo(original.getToken());
+        String second = emailedVerificationToken(email);
 
-        original.setExpiresAt(OffsetDateTime.now().minusMinutes(1));
-        verificationTokens.save(original);
-        mvc.perform(withJson(post("/api/auth/resend-verification-email"), Map.of("email", email)).with(freshIp()))
-                .andExpect(status().isOk());
-        assertThat(verificationTokens.findByUserId(user.getId()).getToken()).isNotEqualTo(original.getToken());
+        assertThat(second).isNotEqualTo(first);
+        verifyEmail(first).andExpect(status().isBadRequest());
+        verifyEmail(second).andExpect(status().isOk());
     }
 
     @Test
@@ -262,6 +290,28 @@ class AuthApiTest extends IntegrationTestBase {
         login(user.getEmail(), "Nw8pLk3XyT").andExpect(status().isOk());
     }
 
+    @Test
+    void setPasswordIsRefusedWhenAPasswordAlreadyExists() throws Exception {
+        User user = verifiedUser();
+
+        mvc.perform(withJson(as(user, put("/api/auth/set-password")), Map.of("newPassword", "Nw8pLk3XyT")))
+                .andExpect(status().isBadRequest());
+
+        login(user.getEmail(), PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordChangesEnforceTheSameStrengthRulesAsRegistration() throws Exception {
+        User user = verifiedUser();
+        changePassword(user, PASSWORD, "alllowercase1").andExpect(status().isBadRequest());
+
+        User oauthUser = verifiedUser();
+        oauthUser.setPasswordHash(null);
+        users.save(oauthUser);
+        mvc.perform(withJson(as(oauthUser, put("/api/auth/set-password")), Map.of("newPassword", "Password123")))
+                .andExpect(status().isBadRequest());
+    }
+
     // Profile and preferences
 
     @Test
@@ -282,6 +332,14 @@ class AuthApiTest extends IntegrationTestBase {
                 Map.of("name", "Renamed", "email", verifiedUser().getEmail())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Email already taken"));
+    }
+
+    @Test
+    void updateProfileRejectsHtmlInTheName() throws Exception {
+        User user = verifiedUser();
+        mvc.perform(withJson(as(user, put("/api/auth/change-profile")),
+                Map.of("name", "<img src=x onerror=alert(1)>", "email", user.getEmail())))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -347,66 +405,11 @@ class AuthApiTest extends IntegrationTestBase {
     void tokenOfADeletedAccountNoLongerReturnsData() throws Exception {
         User user = verifiedUser();
         mvc.perform(as(user, delete("/api/auth/account")))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(cookie().maxAge("access_token", 0))
+                .andExpect(cookie().maxAge("refresh_token", 0));
 
         mvc.perform(as(user, get("/api/auth/me")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString(user.getEmail()))));
-    }
-
-    @Test
-    void linkEmailedAfterLoginWithAnExpiredTokenWorks() throws Exception {
-        String email = uniqueEmail();
-        register("New User", email, PASSWORD).andExpect(status().isOk());
-        expireVerificationToken(email);
-        org.mockito.Mockito.clearInvocations(emailService);
-
-        login(email, PASSWORD).andExpect(status().isForbidden());
-
-        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendEmail(eq(email), eq("Verify Your Email"), body.capture());
-        java.util.regex.Matcher link = java.util.regex.Pattern.compile("verify-email\\?token=([\\w-]+)").matcher(body.getValue());
-        assertThat(link.find()).isTrue();
-
-        verifyEmail(link.group(1)).andExpect(status().isOk());
-    }
-
-    @Test
-    void passwordChangesEnforceTheSameStrengthRulesAsRegistration() throws Exception {
-        User user = verifiedUser();
-        changePassword(user, PASSWORD, "alllowercase1").andExpect(status().isBadRequest());
-
-        User oauthUser = verifiedUser();
-        oauthUser.setPasswordHash(null);
-        users.save(oauthUser);
-        mvc.perform(withJson(as(oauthUser, put("/api/auth/set-password")), Map.of("newPassword", "Password123")))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void setPasswordIsRefusedWhenAPasswordAlreadyExists() throws Exception {
-        User user = verifiedUser();
-
-        mvc.perform(withJson(as(user, put("/api/auth/set-password")), Map.of("newPassword", "Nw8pLk3XyT")))
-                .andExpect(status().isBadRequest());
-
-        login(user.getEmail(), PASSWORD).andExpect(status().isOk());
-    }
-
-    @Test
-    void updateProfileRejectsHtmlInTheName() throws Exception {
-        User user = verifiedUser();
-        mvc.perform(withJson(as(user, put("/api/auth/change-profile")),
-                Map.of("name", "<img src=x onerror=alert(1)>", "email", user.getEmail())))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void verificationLinkUsesTheConfiguredFrontendUrl() throws Exception {
-        String email = uniqueEmail();
-        register("New User", email, PASSWORD).andExpect(status().isOk());
-
-        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendEmail(eq(email), eq("Verify Your Email"), body.capture());
-        assertThat(body.getValue()).contains("http://frontend.test/verify-email?token=");
     }
 }

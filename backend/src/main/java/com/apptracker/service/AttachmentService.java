@@ -54,10 +54,11 @@ public class AttachmentService {
         // Verify ownership
         applicationService.getApplicationEntityById(userId, appId);
 
-        // The client sends this key back, so it must stay inside this user's application folder
+        // Only accept keys from this application's folder, as issued by the presign step. Otherwise a
+        // client could attach another user's file, then download or delete it.
         String key = request.getObjectKey();
-        String prefix = String.format("users/%s/apps/%s/", userId, appId);
-        if (key == null || !key.startsWith(prefix) || key.contains("../")) {
+        String expectedPrefix = String.format("users/%s/apps/%s/", userId, appId);
+        if (key == null || !key.startsWith(expectedPrefix) || key.contains("..")) {
             throw new BadRequestException("Invalid object key");
         }
 

@@ -4,17 +4,19 @@ import com.apptracker.model.ApplicationEntity;
 import com.apptracker.model.User;
 import com.apptracker.repository.ApplicationRepository;
 import com.apptracker.repository.UserRepository;
+import com.apptracker.security.AuthCookies;
+import com.apptracker.security.CsrfHeaderFilter;
 import com.apptracker.security.JwtUtil;
 import com.apptracker.service.EmailService;
 import com.apptracker.service.R2StorageService;
 import com.apptracker.service.ScheduledTaskService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import jakarta.servlet.http.Cookie;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -116,13 +118,21 @@ abstract class IntegrationTestBase {
         return applications.save(app);
     }
 
-    /** What the frontend sends on every request: the JWT as a Bearer token. */
+    Cookie accessCookie(User user) {
+        return new Cookie(AuthCookies.ACCESS, jwtUtil.generateToken(user.getId()));
+    }
+
+    /** What the frontend sends on every request: the session cookie and the CSRF header. */
     MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request) {
-        return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtUtil.generateToken(user.getId()));
+        return browser(request).cookie(accessCookie(user));
+    }
+
+    static MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder request) {
+        return request.header(CsrfHeaderFilter.HEADER, "XMLHttpRequest");
     }
 
     MockHttpServletRequestBuilder withJson(MockHttpServletRequestBuilder request, Object body) throws Exception {
-        return request.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        return browser(request).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
     }
 
     /** The rate limiter's buckets live for the whole shared context, so each caller gets its own IP. */

@@ -100,6 +100,11 @@ public class ReminderService {
             throw new ResourceNotFoundException("Reminder not found");
         }
 
+        // The reminder must belong to that application, or owning any application would allow deleting it.
+        if (!reminder.getApplicationId().equals(appId)) {
+            throw new ResourceNotFoundException("Reminder not found");
+        }
+
         reminderRepository.delete(reminder);
     }
 
@@ -157,10 +162,8 @@ public class ReminderService {
                     "Reminder: " + application.getCompany() + " - " + application.getRole(),
                     emailBody);
 
-            logger.info("Reminder email sent successfully to {}", user.getId());
-
         } catch (Exception e) {
-            logger.error("Failed to send reminder email to {}: {}", user.getId(), e.getMessage(), e);
+            logger.error("Failed to send reminder email for user {}", user.getId(), e);
         }
     }
 

@@ -36,7 +36,7 @@ class JwtUtilTest {
     }
 
     @Test
-    void tokenLastsSevenDays() {
+    void accessTokenIsShortLived() {
         String token = jwtUtil(SECRET).generateToken(UUID.randomUUID());
         Claims claims = Jwts.parserBuilder()
                 .setSigningKey(SECRET.getBytes(StandardCharsets.UTF_8))
@@ -44,7 +44,7 @@ class JwtUtilTest {
                 .parseClaimsJws(token)
                 .getBody();
         assertThat(Duration.between(claims.getIssuedAt().toInstant(), claims.getExpiration().toInstant()))
-                .isEqualTo(Duration.ofDays(7));
+                .isEqualTo(Duration.ofMinutes(15));
     }
 
     @Test
