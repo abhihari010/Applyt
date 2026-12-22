@@ -59,7 +59,7 @@ public class ApplicationService {
         return new ApplicationDTO(saved);
     }
 
-    public Page<ApplicationDTO> getApplications(UUID userId, String status, String query,
+    public Page<ApplicationDTO> getApplications(UUID userId, String status, String priority, String query,
             OffsetDateTime from, OffsetDateTime to,
             boolean includeArchived, Pageable pageable) {
         // Parsed here, because inside the query below Spring would wrap a bad value in a different exception.
@@ -73,6 +73,16 @@ public class ApplicationService {
         }
         ApplicationEntity.Status finalStatusFilter = statusFilter;
 
+        ApplicationEntity.Priority priorityFilter = null;
+        if (priority != null && !priority.isEmpty()) {
+            try {
+                priorityFilter = ApplicationEntity.Priority.valueOf(priority);
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("Invalid priority");
+            }
+        }
+        ApplicationEntity.Priority finalPriorityFilter = priorityFilter;
+
         Specification<ApplicationEntity> spec = (root, criteriaQuery, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
@@ -83,6 +93,10 @@ public class ApplicationService {
 
             if (finalStatusFilter != null) {
                 predicates.add(cb.equal(root.get("status"), finalStatusFilter));
+            }
+
+            if (finalPriorityFilter != null) {
+                predicates.add(cb.equal(root.get("priority"), finalPriorityFilter));
             }
 
             if (query != null && !query.isEmpty()) {

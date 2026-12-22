@@ -54,7 +54,8 @@ import java.util.concurrent.atomic.AtomicInteger;
         "r2.bucket=test",
         "r2.endpoint=http://localhost:1",
         "app.frontend-url=http://frontend.test",
-        "app.security.trust-proxy-headers=false"
+        "app.security.trust-proxy-headers=false",
+        "gemini.api-key=test"
 })
 @AutoConfigureMockMvc
 abstract class IntegrationTestBase {
