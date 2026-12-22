@@ -67,7 +67,7 @@ Each step has a **goal**, the **concept** you'll learn, and a **done when** chec
   *Concept:* writing good tool descriptions (the model reads them to decide what to call); multi-step reasoning.
   *Done when:* "Which of my HIGH priority apps are still APPLIED?" works.
 
-- [ ] **Step 5: Write tools + human in the loop.** Add `update_status`, `add_note` and `create_reminder`, but return a pending action instead of executing. A second endpoint confirms or rejects it.
+- [x] **Step 5: Write tools + human in the loop.** Add `update_status`, `add_note` and `create_reminder`, but return a pending action instead of executing. A second endpoint confirms or rejects it.
   *Concept:* human-in-the-loop approval, and why agents shouldn't act on their own when the action matters.
   *Done when:* the agent proposes "set Stripe to INTERVIEW?" and nothing changes until you confirm.
 

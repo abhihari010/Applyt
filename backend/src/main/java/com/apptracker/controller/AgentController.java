@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,11 +27,21 @@ public class AgentController {
     }
 
     @PostMapping("/chat")
-    public ResponseEntity<Map<String, Object>> chat(@AuthenticationPrincipal UUID userId,
+    public ResponseEntity<AgentService.Reply> chat(@AuthenticationPrincipal UUID userId,
             @RequestBody @Valid ChatRequestDTO chatRequestDTO) {
-        String userMessage = chatRequestDTO.getUserMessage();
-        String response = agentService.chat(userId, userMessage);
-        return ResponseEntity.ok(Map.of("response", response));
+        return ResponseEntity.ok(agentService.chat(userId, chatRequestDTO.getUserMessage(),
+                chatRequestDTO.zoneId()));
+    }
 
+    @PostMapping("/actions/{actionId}/confirm")
+    public ResponseEntity<Map<String, Object>> confirm(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID actionId) {
+        return ResponseEntity.ok(Map.of("result", agentService.confirm(userId, actionId)));
+    }
+
+    @PostMapping("/actions/{actionId}/reject")
+    public ResponseEntity<Void> reject(@AuthenticationPrincipal UUID userId, @PathVariable UUID actionId) {
+        agentService.reject(userId, actionId);
+        return ResponseEntity.noContent().build();
     }
 }

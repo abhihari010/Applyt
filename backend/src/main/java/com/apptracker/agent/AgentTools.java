@@ -1,5 +1,7 @@
 package com.apptracker.agent;
 
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +17,7 @@ import com.apptracker.dto.ApplicationSummary;
 import com.apptracker.dto.OpenJob;
 import com.apptracker.dto.OpenJobSummary;
 import com.apptracker.exception.BadRequestException;
+import com.apptracker.model.ApplicationEntity;
 import com.apptracker.model.Note;
 import com.apptracker.service.AnalyticsService;
 import com.apptracker.service.ApplicationService;
@@ -35,14 +38,24 @@ public class AgentTools {
     private final AnalyticsService analyticsService;
     private final ScheduledTaskService scheduledTaskService;
     private final NoteService noteService;
+    private final PendingActionStore pendingActions;
     private static final Logger logger = LoggerFactory.getLogger(AgentTools.class);
 
+    /**
+     * What a write tool tells the model. from and to are set for status changes only;
+     * the summary describes every type.
+     */
+    public record Proposal(String pendingActionId, String state, PendingAction.Type type,
+            String from, String to, String summary) {
+    }
+
     public AgentTools(ApplicationService appService, AnalyticsService analyticsService,
-            ScheduledTaskService scheduledTaskService, NoteService noteService) {
+            ScheduledTaskService scheduledTaskService, NoteService noteService, PendingActionStore pendingActions) {
         this.appService = appService;
         this.analyticsService = analyticsService;
         this.scheduledTaskService = scheduledTaskService;
         this.noteService = noteService;
+        this.pendingActions = pendingActions;
     }
 
     @Tool(name = "getAnalytics", description = "Returns analytics data about job applications for a user."
@@ -76,12 +89,7 @@ public class AgentTools {
             @P("The application's ID, a UUID from searchApplications results") String applicationId,
             InvocationParameters params) {
         UUID userId = params.get("userId");
-        UUID appId;
-        try {
-            appId = UUID.fromString(applicationId);
-        } catch (IllegalArgumentException e) {
-            throw new BadRequestException("Invalid application ID: " + applicationId);
-        }
+        UUID appId = parseApplicationId(applicationId);
         ApplicationDTO dto = appService.getApplicationById(userId, appId);
         List<Note> notes = noteService.getNotes(userId, appId);
         return ApplicationDetail.from(dto, notes);
@@ -108,4 +116,101 @@ public class AgentTools {
 
     }
 
+    // Write tools. None of them changes anything: each saves a PendingAction that
+    // runs only
+    // when the user confirms it (AgentService.confirm). The summary is written here
+    // from real
+    // data, not by the model, so the user confirms what will actually happen.
+
+    @Tool(name = "updateStatus", description = "Proposes changing the status of one of the user's applications."
+            + " This does NOT change anything: the user must confirm the change in the app."
+            + " Get the application ID from searchApplications first.")
+    public Proposal updateStatus(
+            @P("The application's ID, a UUID from searchApplications results") String applicationId,
+            @P("The new status: SAVED, APPLIED, OA, INTERVIEW, OFFER, ACCEPTED or REJECTED") String status,
+            InvocationParameters params) {
+        ApplicationDTO app = ownedApplication(applicationId, params);
+        String newStatus = status == null ? "" : status.trim().toUpperCase();
+        try {
+            ApplicationEntity.Status.valueOf(newStatus);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid status: " + status);
+        }
+        return propose(params, PendingAction.Type.UPDATE_STATUS, app,
+                app.getStatus(), newStatus,
+                "Change " + label(app) + " from " + app.getStatus() + " to " + newStatus,
+                newStatus, null, null);
+    }
+
+    @Tool(name = "addNote", description = "Proposes adding a note to one of the user's applications."
+            + " This does NOT change anything: the user must confirm the note in the app."
+            + " Get the application ID from searchApplications first.")
+    public Proposal addNote(
+            @P("The application's ID, a UUID from searchApplications results") String applicationId,
+            @P("The note text, keeping the user's own words") String content,
+            InvocationParameters params) {
+        ApplicationDTO app = ownedApplication(applicationId, params);
+        if (content == null || content.isBlank()) {
+            throw new BadRequestException("Note content is required");
+        }
+        return propose(params, PendingAction.Type.ADD_NOTE, app, null, null,
+                "Add a note to " + label(app) + ": \"" + content.strip() + "\"",
+                null, content.strip(), null);
+    }
+
+    @Tool(name = "createReminder", description = "Proposes a reminder for one of the user's applications."
+            + " This does NOT change anything: the user must confirm the reminder in the app."
+            + " Get the application ID from searchApplications first.")
+    public Proposal createReminder(
+            @P("The application's ID, a UUID from searchApplications results") String applicationId,
+            @P("When to remind, ISO-8601 with the user's UTC offset, e.g. 2026-12-24T09:00:00-05:00."
+                    + " Must be in the future.") String remindAt,
+            @P("What the reminder is about, e.g. 'Follow up with the recruiter'") String message,
+            InvocationParameters params) {
+        ApplicationDTO app = ownedApplication(applicationId, params);
+        OffsetDateTime when;
+        try {
+            when = OffsetDateTime.parse(remindAt);
+        } catch (DateTimeParseException | NullPointerException e) {
+            throw new BadRequestException("Invalid remindAt, use ISO-8601 with an offset: " + remindAt);
+        }
+        if (!when.isAfter(OffsetDateTime.now())) {
+            throw new BadRequestException("remindAt must be in the future: " + remindAt);
+        }
+        if (message == null || message.isBlank()) {
+            throw new BadRequestException("Reminder message is required");
+        }
+        return propose(params, PendingAction.Type.CREATE_REMINDER, app, null, null,
+                "Remind you about " + label(app) + " at " + when + ": \"" + message.strip() + "\"",
+                null, message.strip(), when);
+    }
+
+    private Proposal propose(InvocationParameters params, PendingAction.Type type, ApplicationDTO app,
+            String from, String to, String summary, String status, String content, OffsetDateTime remindAt) {
+        UUID userId = params.get("userId");
+        PendingAction action = pendingActions.add(userId, type, app.getId(), summary, status, content, remindAt);
+        // AgentService passes this list in and returns it with the reply, for the
+        // Confirm buttons.
+        List<PendingAction> proposed = params.get("proposedActions");
+        proposed.add(action);
+        return new Proposal(action.id().toString(), "AWAITING_USER_CONFIRMATION", type, from, to, summary);
+    }
+
+    /** Loads the application, which also checks that it belongs to this user. */
+    private ApplicationDTO ownedApplication(String applicationId, InvocationParameters params) {
+        UUID userId = params.get("userId");
+        return appService.getApplicationById(userId, parseApplicationId(applicationId));
+    }
+
+    private static UUID parseApplicationId(String applicationId) {
+        try {
+            return UUID.fromString(applicationId);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new BadRequestException("Invalid application ID: " + applicationId);
+        }
+    }
+
+    private static String label(ApplicationDTO app) {
+        return app.getCompany() + " (" + app.getRole() + ")";
+    }
 }
