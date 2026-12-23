@@ -1,7 +1,8 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Outlet, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./AuthContext";
 import RequireAuth from "./RequireAuth";
+import AssistantPanel from "./components/AssistantPanel";
 
 const Homepage = lazy(() => import("./pages/Homepage"));
 const Features = lazy(() => import("./pages/Features"));
@@ -36,6 +37,20 @@ function RouteLoader() {
   );
 }
 
+// The assistant sits outside the page, so a reply still arrives if the user changes page while waiting.
+function SignedInLayout() {
+  return (
+    <RequireAuth>
+      <>
+        <Suspense fallback={<RouteLoader />}>
+          <Outlet />
+        </Suspense>
+        <AssistantPanel />
+      </>
+    </RequireAuth>
+  );
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -53,78 +68,17 @@ export default function App() {
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/oauth2/redirect" element={<OAuth2Redirect />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
-            <Route
-              path="/dashboard"
-              element={
-                <RequireAuth>
-                  <Dashboard />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/applications"
-              element={
-                <RequireAuth>
-                  <Applications />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/applications/new"
-              element={
-                <RequireAuth>
-                  <NewApplication />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/applications/:id"
-              element={
-                <RequireAuth>
-                  <ApplicationDetail />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/board"
-              element={
-                <RequireAuth>
-                  <Board />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/analytics"
-              element={
-                <RequireAuth>
-                  <Analytics />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <RequireAuth>
-                  <Settings />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/open-jobs"
-              element={
-                <RequireAuth>
-                  <OpenJobs />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/applications/import"
-              element={
-                <RequireAuth>
-                  <ImportApplications />
-                </RequireAuth>
-              }
-            />
+            <Route element={<SignedInLayout />}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/applications" element={<Applications />} />
+              <Route path="/applications/new" element={<NewApplication />} />
+              <Route path="/applications/:id" element={<ApplicationDetail />} />
+              <Route path="/board" element={<Board />} />
+              <Route path="/analytics" element={<Analytics />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/open-jobs" element={<OpenJobs />} />
+              <Route path="/applications/import" element={<ImportApplications />} />
+            </Route>
           </Routes>
         </Suspense>
       </BrowserRouter>

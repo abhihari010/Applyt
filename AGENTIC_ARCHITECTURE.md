@@ -75,7 +75,7 @@ Each step has a **goal**, the **concept** you'll learn, and a **done when** chec
   *Concept:* agent failure modes (infinite loops, runaway cost, injection).
   *Done when:* a test exercises the loop cap, and an injection attempt can't trigger a write without confirmation.
 
-- [ ] **Step 7: Chat UI.** Add a React chat panel with Confirm and Reject buttons for pending actions.
+- [x] **Step 7: Chat UI.** Add a React chat panel with Confirm and Reject buttons for pending actions.
   *Concept:* streaming versus waiting for the whole reply; showing agent actions to the user.
 
 - [ ] **Step 8 (optional): LangChain4j's high-level API.** Rebuild Steps 2–5 using `AiServices` and `@Tool`, and compare it with your hand-written loop.

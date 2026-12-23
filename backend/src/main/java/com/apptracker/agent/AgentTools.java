@@ -1,8 +1,10 @@
 package com.apptracker.agent;
 
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,6 +42,10 @@ public class AgentTools {
     private final NoteService noteService;
     private final PendingActionStore pendingActions;
     private static final Logger logger = LoggerFactory.getLogger(AgentTools.class);
+
+    // In the offset the model gave, which is the user's, so "9:00 AM" means their 9am.
+    private static final DateTimeFormatter REMINDER_TIME =
+            DateTimeFormatter.ofPattern("EEE, MMM d, yyyy 'at' h:mm a", Locale.ENGLISH);
 
     /**
      * What a write tool tells the model. from and to are set for status changes only;
@@ -181,7 +187,7 @@ public class AgentTools {
             throw new BadRequestException("Reminder message is required");
         }
         return propose(params, PendingAction.Type.CREATE_REMINDER, app, null, null,
-                "Remind you about " + label(app) + " at " + when + ": \"" + message.strip() + "\"",
+                "Remind you about " + label(app) + " on " + when.format(REMINDER_TIME) + ": \"" + message.strip() + "\"",
                 null, message.strip(), when);
     }
 
