@@ -44,7 +44,8 @@ class SecurityApiTest extends IntegrationTestBase {
             "GET, /api/reminders/due",
             "GET, /api/reminders/all",
             "POST, /api/applications/import/csv",
-            "GET, /api/jobs/refresh-cache"
+            "GET, /api/jobs/refresh-cache",
+            "POST, /api/agent/chat"
     })
     void protectedEndpointsAnswer401ToAnonymousRequests(String method, String path) throws Exception {
         mvc.perform(browser(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path)))

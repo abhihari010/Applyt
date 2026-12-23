@@ -71,7 +71,7 @@ Each step has a **goal**, the **concept** you'll learn, and a **done when** chec
   *Concept:* human-in-the-loop approval, and why agents shouldn't act on their own when the action matters.
   *Done when:* the agent proposes "set Stripe to INTERVIEW?" and nothing changes until you confirm.
 
-- [ ] **Step 6: Guardrails.** Add a loop cap, rate limiting, and test a prompt-injection attempt.
+- [x] **Step 6: Guardrails.** Add a loop cap, rate limiting, and test a prompt-injection attempt.
   *Concept:* agent failure modes (infinite loops, runaway cost, injection).
   *Done when:* a test exercises the loop cap, and an injection attempt can't trigger a write without confirmation.
 
