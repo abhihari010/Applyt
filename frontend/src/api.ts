@@ -354,9 +354,10 @@ export interface AgentReply {
 
 export const agentApi = {
   // The time zone lets the assistant turn "next Monday at 9" into a real reminder time.
-  chat: (userMessage: string) =>
+  chat: (userMessage: string, conversationId: string) =>
     api.post<AgentReply>("/agent/chat", {
       userMessage,
+      conversationId,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }),
 

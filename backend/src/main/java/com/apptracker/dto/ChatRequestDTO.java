@@ -3,10 +3,12 @@ package com.apptracker.dto;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 import com.apptracker.exception.BadRequestException;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public class ChatRequestDTO {
@@ -17,6 +19,10 @@ public class ChatRequestDTO {
     // The browser's IANA zone, e.g. America/New_York, from Intl.DateTimeFormat().resolvedOptions().timeZone.
     @Size(max = 64, message = "Time zone must not exceed 64 characters")
     private String timeZone;
+
+    // Made by the browser, a new one for each conversation. Earlier messages are remembered under it.
+    @NotNull(message = "Conversation ID is required")
+    private UUID conversationId;
 
     public ChatRequestDTO() {
     }
@@ -39,6 +45,14 @@ public class ChatRequestDTO {
 
     public void setTimeZone(String timeZone) {
         this.timeZone = timeZone;
+    }
+
+    public UUID getConversationId() {
+        return conversationId;
+    }
+
+    public void setConversationId(UUID conversationId) {
+        this.conversationId = conversationId;
     }
 
     /** The user's zone, UTC when the client sent none. */

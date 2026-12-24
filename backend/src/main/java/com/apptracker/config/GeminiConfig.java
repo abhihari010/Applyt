@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import com.apptracker.agent.AgentTools;
 import com.apptracker.agent.Assistant;
 
+import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.service.AiServices;
@@ -37,6 +38,8 @@ public class GeminiConfig {
         return AiServices.builder(Assistant.class)
                 .chatModel(gemini)
                 .tools(agentTools)
+                // AgentService passes the memory itself, already holding the earlier messages.
+                .chatMemoryProvider(conversation -> (ChatMemory) conversation)
                 .maxToolCallingRoundTrips(5)
                 // Never log execution.result(): it holds the user's applications and notes.
                 .afterToolExecution(execution -> {

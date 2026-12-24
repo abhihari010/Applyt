@@ -30,7 +30,7 @@ public class AgentController {
     public ResponseEntity<AgentService.Reply> chat(@AuthenticationPrincipal UUID userId,
             @RequestBody @Valid ChatRequestDTO chatRequestDTO) {
         return ResponseEntity.ok(agentService.chat(userId, chatRequestDTO.getUserMessage(),
-                chatRequestDTO.zoneId()));
+                chatRequestDTO.zoneId(), chatRequestDTO.getConversationId()));
     }
 
     @PostMapping("/actions/{actionId}/confirm")

@@ -6,6 +6,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.net.URI;
+import java.util.Map;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,12 @@ class AgentApiTest extends IntegrationTestBase {
     private ResultActions chat(User user, String path) throws Exception {
         return mvc.perform(as(user, post(URI.create(path))).with(freshIp())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"userMessage\": \"\"}"));
+    }
+
+    @Test
+    void chatNeedsAConversationId() throws Exception {
+        mvc.perform(withJson(as(verifiedUser(), post("/api/agent/chat")), Map.of("userMessage", "Hi")))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

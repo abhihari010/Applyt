@@ -10,7 +10,7 @@ export default function PrivacyPolicy() {
           <h1 className="text-4xl font-bold text-gray-900 mb-8">
             Privacy Policy
           </h1>
-          <p className="text-gray-600 mb-8">Last updated: January 7, 2026</p>
+          <p className="text-gray-600 mb-8">Last updated: December 24, 2026</p>
 
           <div className="space-y-8 text-gray-700">
             {/* Introduction */}
@@ -53,6 +53,10 @@ export default function PrivacyPolicy() {
                   <strong>Contact Information:</strong> Phone numbers,
                   addresses, and contact details for companies or recruiters you
                   add to the app.
+                </li>
+                <li>
+                  <strong>Assistant Conversations:</strong> The messages you
+                  send to the AI assistant and its replies.
                 </li>
                 <li>
                   <strong>Support Communications:</strong> Any messages,
@@ -111,6 +115,7 @@ export default function PrivacyPolicy() {
                   Provide the core functionality of AppTracker (tracking job
                   applications, managing kanban boards, etc.)
                 </li>
+                <li>Answer your questions through the AI assistant</li>
                 <li>Send you service-related updates and notifications</li>
                 <li>Respond to your inquiries and provide customer support</li>
                 <li>Analyze app usage to improve our Service</li>
@@ -138,6 +143,12 @@ export default function PrivacyPolicy() {
                 purposes.
               </p>
               <p className="mb-3">
+                <strong>Assistant Conversations:</strong> We delete assistant
+                conversations after 90 days, or when you delete your account if
+                that is sooner. Starting a new conversation does not delete
+                earlier ones.
+              </p>
+              <p className="mb-3">
                 <strong>Security Measures:</strong> We implement administrative,
                 technical, and physical safeguards to protect your information.
                 However, no method of transmission over the internet is 100%
@@ -159,6 +170,16 @@ export default function PrivacyPolicy() {
                   <strong>Service Providers:</strong> With third-party vendors
                   who assist us in operating our website and app (hosting
                   providers, analytics services, payment processors).
+                </li>
+                <li>
+                  <strong>AI Assistant:</strong> The assistant is powered by
+                  Google's Gemini API. When you use it, we send Google your
+                  recent messages in that conversation and the information
+                  needed to answer, such as details of your job applications,
+                  your notes, and statistics about your job search. We do not
+                  send your password or attachments. If you do not use the
+                  assistant, none of this is sent. Please avoid including
+                  sensitive information in your messages.
                 </li>
                 <li>
                   <strong>Legal Requirements:</strong> When required by law or

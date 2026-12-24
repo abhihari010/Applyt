@@ -49,7 +49,7 @@ describe("AssistantPanel", () => {
     confirm.mockResolvedValue({} as never);
     await askForChange("action-1");
 
-    expect(chat).toHaveBeenCalledWith("I got an interview at Northwind");
+    expect(chat).toHaveBeenCalledWith("I got an interview at Northwind", expect.any(String));
     expect(screen.getByText("INTERVIEW").tagName).toBe("STRONG");
     expect(confirm).not.toHaveBeenCalled();
 
@@ -107,6 +107,18 @@ describe("AssistantPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText("Hello!")).toBeInTheDocument();
-    expect(chat).toHaveBeenLastCalledWith("Hi");
+    expect(chat).toHaveBeenLastCalledWith("Hi", expect.any(String));
+
+    // The same conversation until the user starts a new one.
+    const idOfLastMessage = () => chat.mock.lastCall![1];
+    const firstId = idOfLastMessage();
+    chat.mockResolvedValue({ data: { response: "Sure", pendingActions: [] } } as never);
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "And now?{Enter}");
+    await screen.findByText("Sure");
+    expect(idOfLastMessage()).toBe(firstId);
+
+    await userEvent.click(screen.getByRole("button", { name: "Start a new conversation" }));
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "Fresh start{Enter}");
+    expect(idOfLastMessage()).not.toBe(firstId);
   });
 });

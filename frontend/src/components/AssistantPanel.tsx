@@ -23,9 +23,11 @@ type Turn =
 
 type ActionState = "pending" | "working" | "confirmed" | "dismissed" | "expired" | "gone" | "failed";
 
-type Thread = { turns: Turn[]; actionStates: Record<string, ActionState> };
+// The server remembers the conversation under id. The turns are only for display.
+type Thread = { id: string; turns: Turn[]; actionStates: Record<string, ActionState> };
 
-const EMPTY: Thread = { turns: [], actionStates: {} };
+const newId = () => crypto.randomUUID();
+const emptyThread = (): Thread => ({ id: newId(), turns: [], actionStates: {} });
 
 const SUGGESTIONS = [
   "How is my job search going?",
@@ -46,15 +48,15 @@ const MAX_MESSAGE = 2000;
 function loadThread(key: string): Thread {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? "null") as Thread | null;
-    if (!saved) return EMPTY;
+    if (!saved?.id) return emptyThread();
     // A request in flight when the page reloaded may or may not have run, so say so.
     // Trying again is safe: the server runs each action at most once.
     const actionStates = Object.fromEntries(
       Object.entries(saved.actionStates).map(([id, state]) => [id, state === "working" ? "failed" : state]),
     ) as Record<string, ActionState>;
-    return { turns: saved.turns, actionStates };
+    return { id: saved.id, turns: saved.turns, actionStates };
   } catch {
-    return EMPTY;
+    return emptyThread();
   }
 }
 
@@ -65,8 +67,6 @@ function errorMessage(error: unknown): string {
   if (response.status === 429) return response.data?.error ?? "Too many requests. Please try again later.";
   return "The assistant couldn't answer that. Try again.";
 }
-
-const newId = () => crypto.randomUUID();
 
 export default function AssistantPanel() {
   const { user } = useAuth();
@@ -112,8 +112,9 @@ export default function AssistantPanel() {
   const ask = async (message: string) => {
     setSending(true);
     try {
-      const { data } = await agentApi.chat(message);
+      const { data } = await agentApi.chat(message, thread.id);
       setThread((t) => ({
+        ...t,
         turns: [...t.turns, { id: newId(), role: "assistant", text: data.response, actions: data.pendingActions }],
         actionStates: {
           ...t.actionStates,
@@ -207,7 +208,7 @@ export default function AssistantPanel() {
               </div>
               <button
                 type="button"
-                onClick={() => setThread(EMPTY)}
+                onClick={() => setThread(emptyThread())}
                 disabled={thread.turns.length === 0 || sending}
                 className="icon-button"
                 aria-label="Start a new conversation"

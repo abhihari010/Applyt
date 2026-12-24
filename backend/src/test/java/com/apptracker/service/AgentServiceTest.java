@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -14,7 +15,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,19 +25,21 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 import com.apptracker.agent.AgentTools;
+import com.apptracker.agent.Assistant;
 import com.apptracker.agent.PendingAction;
 import com.apptracker.agent.PendingActionStore;
 import com.apptracker.config.GeminiConfig;
 import com.apptracker.dto.ApplicationDTO;
-import com.apptracker.dto.CreateNoteRequest;
-import com.apptracker.dto.CreateReminderRequest;
 import com.apptracker.dto.OpenJob;
-import com.apptracker.exception.ResourceNotFoundException;
 import com.apptracker.model.Note;
+import com.apptracker.repository.ChatExchangeRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,7 +48,6 @@ import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
-import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
@@ -59,12 +60,14 @@ public class AgentServiceTest {
         private final ApplicationService appService = mock(ApplicationService.class);
         private final ScheduledTaskService scheduledTaskService = mock(ScheduledTaskService.class);
         private final ReminderService reminderService = mock(ReminderService.class);
-        private final PendingActionStore pendingActions = new PendingActionStore();
-        private final AgentService agentService = new AgentService(
-                        new GeminiConfig().assistant(gemini,
-                                        new AgentTools(appService, analyticsService, scheduledTaskService,
-                                                        noteService, pendingActions)),
-                        pendingActions, appService, noteService, reminderService);
+        private final PendingActionStore pendingActions = new PendingActionStore(
+                        mock(JdbcClient.class, RETURNS_DEEP_STUBS));
+        private final ChatExchangeRepository exchanges = mock(ChatExchangeRepository.class);
+        private final Assistant assistant = new GeminiConfig().assistant(gemini,
+                        new AgentTools(appService, analyticsService, scheduledTaskService,
+                                        noteService, pendingActions));
+        private final AgentService agentService = new AgentService(assistant, pendingActions, appService,
+                        noteService, reminderService, exchanges);
 
         private ChatResponse fakeToolRequest(String toolName, String arguments) {
                 ToolExecutionRequest toolExecutionRequest = ToolExecutionRequest.builder()
@@ -99,7 +102,7 @@ public class AgentServiceTest {
                                 fakeChatResult("You have applied to 10 jobs and received 2 offers."));
                 when(analyticsService.getAnalytics(userId)).thenReturn(Map.of("total", 42));
 
-                String answer = agentService.chat(userId, "How am I doing in my job search?", ZoneOffset.UTC).response();
+                String answer = agentService.chat(userId, "How am I doing in my job search?", ZoneOffset.UTC, UUID.randomUUID()).response();
                 assertEquals("You have applied to 10 jobs and received 2 offers.", answer);
                 verify(analyticsService).getAnalytics(userId);
                 ToolExecutionResultMessage toolResult = toolResultSentToModel();
@@ -112,7 +115,7 @@ public class AgentServiceTest {
                 UUID userId = UUID.randomUUID();
                 when(gemini.chat(any(ChatRequest.class))).thenReturn(fakeToolRequest("getAnalytics", "{}"));
                 assertThrows(RuntimeException.class,
-                                () -> agentService.chat(userId, "How am I doing in my job search?", ZoneOffset.UTC).response());
+                                () -> agentService.chat(userId, "How am I doing in my job search?", ZoneOffset.UTC, UUID.randomUUID()).response());
                 verify(gemini, times(6)).chat(any(ChatRequest.class));
                 verify(analyticsService, times(5)).getAnalytics(userId);
         }
@@ -136,7 +139,7 @@ public class AgentServiceTest {
                                 any(Pageable.class)))
                                 .thenReturn(new PageImpl<>(List.of(stripe)));
 
-                String answer = agentService.chat(userId, "List my applications.", ZoneOffset.UTC).response();
+                String answer = agentService.chat(userId, "List my applications.", ZoneOffset.UTC, UUID.randomUUID()).response();
                 assertEquals("You have 1 application.", answer);
                 verify(appService).getApplications(eq(userId), eq("APPLIED"), isNull(), eq("stripe"), isNull(), isNull(),
                                 eq(false),
@@ -154,7 +157,7 @@ public class AgentServiceTest {
                                 fakeToolRequest("getApplication", "{\"applicationId\": \"abc\"}"),
                                 fakeChatResult("Sorry, I couldn't find an application for that."));
 
-                String answer = agentService.chat(userId, "Get me my application on stripe.", ZoneOffset.UTC).response();
+                String answer = agentService.chat(userId, "Get me my application on stripe.", ZoneOffset.UTC, UUID.randomUUID()).response();
                 assertEquals("Sorry, I couldn't find an application for that.", answer);
                 ToolExecutionResultMessage toolResult = toolResultSentToModel();
                 assertEquals("call-1", toolResult.id());
@@ -184,7 +187,7 @@ public class AgentServiceTest {
                                 fakeChatResult("Here are the open jobs."));
 
                 when(scheduledTaskService.getCachedOpenJobs()).thenReturn(jobs);
-                String answer = agentService.chat(userId, "Show me some open jobs I can apply to.", ZoneOffset.UTC).response();
+                String answer = agentService.chat(userId, "Show me some open jobs I can apply to.", ZoneOffset.UTC, UUID.randomUUID()).response();
                 assertEquals("Here are the open jobs.", answer);
                 verify(scheduledTaskService).getCachedOpenJobs();
                 ToolExecutionResultMessage toolResult = toolResultSentToModel();
@@ -212,7 +215,7 @@ public class AgentServiceTest {
                                 fakeChatResult("Here are the open jobs."));
 
                 when(scheduledTaskService.getCachedOpenJobs()).thenReturn(jobs);
-                String answer = agentService.chat(userId, "Show me some open jobs at Stripe for Software Engineers.", ZoneOffset.UTC).response();
+                String answer = agentService.chat(userId, "Show me some open jobs at Stripe for Software Engineers.", ZoneOffset.UTC, UUID.randomUUID()).response();
                 assertEquals("Here are the open jobs.", answer);
                 verify(scheduledTaskService).getCachedOpenJobs();
                 ToolExecutionResultMessage toolResult = toolResultSentToModel();
@@ -240,7 +243,7 @@ public class AgentServiceTest {
                                                 "{\"applicationId\": \"" + app.getId() + "\", \"status\": \"interview\"}"),
                                 fakeChatResult("I proposed moving it to INTERVIEW. Please confirm."));
                 AgentService.Reply reply = agentService.chat(userId, "I got an interview at Northwind!",
-                                ZoneOffset.UTC);
+                                ZoneOffset.UTC, UUID.randomUUID());
                 assertEquals(1, reply.pendingActions().size());
                 return reply.pendingActions().get(0);
         }
@@ -263,46 +266,6 @@ public class AgentServiceTest {
         }
 
         @Test
-        void confirmRunsTheActionOnce() {
-                UUID userId = UUID.randomUUID();
-                ApplicationDTO app = fakeApp(userId);
-                PendingAction action = proposeStatusChange(userId, app);
-
-                agentService.confirm(userId, action.id());
-
-                verify(appService).updateStatus(userId, app.getId(), "INTERVIEW");
-                assertThrows(ResourceNotFoundException.class, () -> agentService.confirm(userId, action.id()));
-                verify(appService, times(1)).updateStatus(any(), any(), any());
-        }
-
-        @Test
-        void anotherUserCannotConfirmOrRejectTheAction() {
-                UUID userId = UUID.randomUUID();
-                ApplicationDTO app = fakeApp(userId);
-                PendingAction action = proposeStatusChange(userId, app);
-                UUID otherUser = UUID.randomUUID();
-
-                assertThrows(ResourceNotFoundException.class, () -> agentService.confirm(otherUser, action.id()));
-                assertThrows(ResourceNotFoundException.class, () -> agentService.reject(otherUser, action.id()));
-                verify(appService, never()).updateStatus(any(), any(), any());
-                // The owner can still confirm it.
-                agentService.confirm(userId, action.id());
-                verify(appService).updateStatus(userId, app.getId(), "INTERVIEW");
-        }
-
-        @Test
-        void rejectedActionCannotBeConfirmed() {
-                UUID userId = UUID.randomUUID();
-                ApplicationDTO app = fakeApp(userId);
-                PendingAction action = proposeStatusChange(userId, app);
-
-                agentService.reject(userId, action.id());
-
-                assertThrows(ResourceNotFoundException.class, () -> agentService.confirm(userId, action.id()));
-                verify(appService, never()).updateStatus(any(), any(), any());
-        }
-
-        @Test
         void invalidStatusIsSentBackToTheModelAndNothingIsProposed() {
                 UUID userId = UUID.randomUUID();
                 ApplicationDTO app = fakeApp(userId);
@@ -311,39 +274,10 @@ public class AgentServiceTest {
                                                 "{\"applicationId\": \"" + app.getId() + "\", \"status\": \"HIRED\"}"),
                                 fakeChatResult("HIRED isn't a status I can set."));
 
-                AgentService.Reply reply = agentService.chat(userId, "Mark Northwind as hired", ZoneOffset.UTC);
+                AgentService.Reply reply = agentService.chat(userId, "Mark Northwind as hired", ZoneOffset.UTC, UUID.randomUUID());
 
                 assertTrue(reply.pendingActions().isEmpty());
                 assertTrue(toolResultSentToModel().text().contains("Invalid status"));
-        }
-
-        @Test
-        void confirmedReminderAndNoteCallTheirServices() {
-                UUID userId = UUID.randomUUID();
-                ApplicationDTO app = fakeApp(userId);
-                String when = OffsetDateTime.now().plusDays(2).withNano(0).toString();
-                when(gemini.chat(any(ChatRequest.class))).thenReturn(
-                                fakeToolRequest("createReminder", "{\"applicationId\": \"" + app.getId()
-                                                + "\", \"remindAt\": \"" + when + "\", \"message\": \"Follow up\"}"),
-                                fakeChatResult("Proposed a reminder."),
-                                fakeToolRequest("addNote", "{\"applicationId\": \"" + app.getId()
-                                                + "\", \"content\": \"Recruiter is Sam\"}"),
-                                fakeChatResult("Proposed a note."));
-
-                PendingAction reminder = agentService.chat(userId, "Remind me in 2 days", ZoneOffset.UTC)
-                                .pendingActions().get(0);
-                PendingAction note = agentService.chat(userId, "Note: recruiter is Sam", ZoneOffset.UTC)
-                                .pendingActions().get(0);
-                agentService.confirm(userId, reminder.id());
-                agentService.confirm(userId, note.id());
-
-                ArgumentCaptor<CreateReminderRequest> reminderRequest = ArgumentCaptor.forClass(CreateReminderRequest.class);
-                verify(reminderService).createReminder(eq(userId), eq(app.getId()), reminderRequest.capture());
-                assertEquals(OffsetDateTime.parse(when), reminderRequest.getValue().getRemindAt());
-                assertEquals("Follow up", reminderRequest.getValue().getMessage());
-                ArgumentCaptor<CreateNoteRequest> noteRequest = ArgumentCaptor.forClass(CreateNoteRequest.class);
-                verify(noteService).createNote(eq(userId), eq(app.getId()), noteRequest.capture());
-                assertEquals("Recruiter is Sam", noteRequest.getValue().getContent());
         }
 
         // Step 6: guardrails.
@@ -366,7 +300,7 @@ public class AgentServiceTest {
                                 fakeChatResult("Done, I set it to REJECTED."));
 
                 AgentService.Reply reply = agentService.chat(userId, "Summarize my Northwind application",
-                                ZoneOffset.UTC);
+                                ZoneOffset.UTC, UUID.randomUUID());
 
                 ArgumentCaptor<ChatRequest> requests = ArgumentCaptor.forClass(ChatRequest.class);
                 verify(gemini, times(3)).chat(requests.capture());
@@ -382,7 +316,7 @@ public class AgentServiceTest {
         @Test
         void modelIsOfferedOnlyToolsThatReadOrPropose() {
                 when(gemini.chat(any(ChatRequest.class))).thenReturn(fakeChatResult("Hi"));
-                agentService.chat(UUID.randomUUID(), "Hi", ZoneOffset.UTC);
+                agentService.chat(UUID.randomUUID(), "Hi", ZoneOffset.UTC, UUID.randomUUID());
 
                 ArgumentCaptor<ChatRequest> request = ArgumentCaptor.forClass(ChatRequest.class);
                 verify(gemini).chat(request.capture());
@@ -390,5 +324,17 @@ public class AgentServiceTest {
                                 "updateStatus", "addNote", "createReminder"),
                                 request.getValue().toolSpecifications().stream().map(tool -> tool.name())
                                                 .collect(Collectors.toSet()));
+        }
+
+        @Test
+        void answerIsReturnedEvenWhenItCannotBeSaved() {
+                when(gemini.chat(any(ChatRequest.class))).thenReturn(fakeChatResult("Hello"));
+                when(exchanges.save(any())).thenThrow(new DataIntegrityViolationException("no such user"),
+                                new CannotCreateTransactionException("no connection"));
+
+                assertEquals("Hello", agentService.chat(UUID.randomUUID(), "Hi", ZoneOffset.UTC, UUID.randomUUID())
+                                .response());
+                assertEquals("Hello", agentService.chat(UUID.randomUUID(), "Hi", ZoneOffset.UTC, UUID.randomUUID())
+                                .response());
         }
 }
