@@ -9,6 +9,9 @@ spring:
       connection-timeout: 30000
       idle-timeout: 600000
   jpa:
+    # Otherwise each request holds a database connection until it ends. The assistant waits seconds for
+    # Gemini, so a few chats would use up the pool and freeze the whole app.
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
