@@ -8,6 +8,9 @@ spring:
       minimum-idle: 2
       connection-timeout: 30000
       idle-timeout: 600000
+      data-source-properties:
+        # Postgres error details quote the row, such as a user's chat message, and Hibernate logs them.
+        logServerErrorDetail: false
   jpa:
     # Otherwise each request holds a database connection until it ends. The assistant waits seconds for
     # Gemini, so a few chats would use up the pool and freeze the whole app.

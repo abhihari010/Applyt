@@ -23,8 +23,11 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.OffsetDateTime;
@@ -150,6 +153,24 @@ class AgentDatabaseTest extends IntegrationTestBase {
 
         assertThat(lastMessagesSent()).containsExactly(UserMessage.from("Hi"), AiMessage.from("Hello"),
                 UserMessage.from("How am I doing?"));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aFailedSaveDoesNotLogWhatTheUserWrote(CapturedOutput output) {
+        when(gemini.chat(any(ChatRequest.class))).thenReturn(answer("Hello"));
+        // Postgres describes a broken CHECK by quoting the whole row.
+        jdbc.execute("ALTER TABLE chat_exchanges ADD CONSTRAINT reject_test CHECK (question <> 'My secret') NOT VALID");
+        try {
+            ask(user, "My secret", conversation);
+        } finally {
+            jdbc.execute("ALTER TABLE chat_exchanges DROP CONSTRAINT reject_test");
+        }
+
+        // The test database prints its own server log here too. Only the app's lines matter.
+        assertThat(output.toString().lines().filter(line -> !line.contains("EmbeddedPostgres")))
+                .anyMatch(line -> line.contains("Could not save a chat exchange"))
+                .noneMatch(line -> line.contains("My secret"));
     }
 
     @Test
