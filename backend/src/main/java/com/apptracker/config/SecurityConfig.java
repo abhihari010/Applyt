@@ -77,8 +77,9 @@ public class SecurityConfig {
                                                                 .userService(oauth2Service))
                                                 .successHandler(oauth2SuccessHandler))
                                 .addFilterBefore(csrfHeaderFilter, UsernamePasswordAuthenticationFilter.class)
-                                .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
-                                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                                // Before the rate limiter, which counts assistant messages per user.
+                                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                                .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class);
 
                 return http.build();
         }

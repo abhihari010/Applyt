@@ -1,6 +1,6 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.apptracker</groupId>
     <artifactId>apptracker-backend</artifactId>
@@ -8,7 +8,7 @@
     <packaging>jar</packaging>
 
     <properties>
-        <java.version>17</java.version>
+        <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <spring.boot.version>3.2.0</spring.boot.version>
@@ -44,8 +44,10 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
         </dependency>
-        <!-- Removed explicit postgresql extension: Spring Boot manages Flyway DB support suitable for the runtime.
-             If a specific Flyway database module is required, set its version to match Flyway core or Spring Boot's managed version. -->
+        <!-- Removed explicit postgresql extension: Spring Boot manages Flyway DB support suitable
+        for the runtime.
+             If a specific Flyway database module is required, set its version to match Flyway core or Spring
+        Boot's managed version. -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
@@ -85,6 +87,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-google-ai-gemini</artifactId>
+            <version>1.25.0</version>
+        </dependency>
         <!-- AWS SDK for S3-compatible storage (Cloudflare R2) -->
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
@@ -122,7 +129,8 @@
             <artifactId>bucket4j-core</artifactId>
             <version>8.1.1</version>
         </dependency>
-        <!-- Real Postgres for integration tests, no Docker needed. H2 can't parse V1__complete_schema.sql.
+        <!-- Real Postgres for integration tests, no Docker needed. H2 can't parse
+        V1__complete_schema.sql.
              commons-io is excluded so this test dependency can't override the version commons-csv needs. -->
         <dependency>
             <groupId>io.zonky.test</groupId>
@@ -136,6 +144,11 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j</artifactId>
+            <version>1.25.0</version>
+        </dependency>
     </dependencies>
 
     <build>
@@ -145,7 +158,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.11.0</version>
                 <configuration>
-                    <release>17</release>
+                    <release>${java.version}</release>
                     <parameters>true</parameters>
                 </configuration>
             </plugin>

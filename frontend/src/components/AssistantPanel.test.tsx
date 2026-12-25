@@ -1,0 +1,124 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { agentApi } from "../api";
+import AssistantPanel from "./AssistantPanel";
+
+vi.mock("../api", () => ({
+  agentApi: { chat: vi.fn(), confirm: vi.fn(), reject: vi.fn() },
+}));
+vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
+
+const chat = vi.mocked(agentApi.chat);
+const confirm = vi.mocked(agentApi.confirm);
+
+const action = (id: string) => ({
+  id,
+  type: "UPDATE_STATUS" as const,
+  applicationId: "app-1",
+  summary: "Change Northwind Labs (Backend Engineer) from APPLIED to INTERVIEW",
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+});
+
+function renderPanel() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistantPanel />
+    </QueryClientProvider>,
+  );
+}
+
+async function askForChange(id: string) {
+  chat.mockResolvedValue({
+    data: { response: "I proposed moving it to **INTERVIEW**.", pendingActions: [action(id)] },
+  } as never);
+  renderPanel();
+  await userEvent.click(screen.getByRole("button", { name: "Ask Applyt" }));
+  await userEvent.type(screen.getByLabelText("Message the assistant"), "I got an interview at Northwind{Enter}");
+  await screen.findByText(/from APPLIED to INTERVIEW/);
+}
+
+describe("AssistantPanel", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  it("shows a proposed change and applies it only when confirmed", async () => {
+    confirm.mockResolvedValue({} as never);
+    await askForChange("action-1");
+
+    expect(chat).toHaveBeenCalledWith("I got an interview at Northwind", expect.any(String));
+    expect(screen.getByText("INTERVIEW").tagName).toBe("STRONG");
+    expect(confirm).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(confirm).toHaveBeenCalledWith("action-1");
+    expect(await screen.findByText("Done")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("says so when the server no longer has the action", async () => {
+    confirm.mockRejectedValue({ response: { status: 404 } });
+    await askForChange("action-2");
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(await screen.findByText(/already handled or has expired/)).toBeInTheDocument();
+  });
+
+  it("doesn't claim to know the result when the page reloads during a confirm", async () => {
+    confirm.mockReturnValueOnce(new Promise(() => {}) as never);
+    await askForChange("action-3");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    cleanup();
+    renderPanel();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("couldn't tell if that went through");
+
+    // The first try did reach the server, so it no longer has the action.
+    confirm.mockRejectedValueOnce({ response: { status: 404 } });
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(await screen.findByText(/Check the application before asking again/)).toBeInTheDocument();
+  });
+
+  it("shows which limit was reached", async () => {
+    const error = "You've reached the assistant's daily limit. Try again in 5 hours.";
+    chat.mockRejectedValueOnce({ response: { status: 429, data: { error } } });
+    renderPanel();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Applyt" }));
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "Hi{Enter}");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(error);
+  });
+
+  it("offers a retry when the chat request fails", async () => {
+    chat.mockRejectedValueOnce({ response: { status: 500 } });
+    renderPanel();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Applyt" }));
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "Hi{Enter}");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't answer");
+
+    chat.mockResolvedValueOnce({ data: { response: "Hello!", pendingActions: [] } } as never);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Hello!")).toBeInTheDocument();
+    expect(chat).toHaveBeenLastCalledWith("Hi", expect.any(String));
+
+    // The same conversation until the user starts a new one.
+    const idOfLastMessage = () => chat.mock.lastCall![1];
+    const firstId = idOfLastMessage();
+    chat.mockResolvedValue({ data: { response: "Sure", pendingActions: [] } } as never);
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "And now?{Enter}");
+    await screen.findByText("Sure");
+    expect(idOfLastMessage()).toBe(firstId);
+
+    await userEvent.click(screen.getByRole("button", { name: "Start a new conversation" }));
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "Fresh start{Enter}");
+    expect(idOfLastMessage()).not.toBe(firstId);
+  });
+});

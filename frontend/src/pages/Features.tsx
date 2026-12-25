@@ -74,7 +74,7 @@ export default function Features() {
   const reduceMotion = useReducedMotion();
   const transition = reduceMotion
     ? { duration: 0 }
-    : { duration: 0.5, ease: [0.23, 1, 0.32, 1] };
+    : { duration: 0.5, ease: [0.23, 1, 0.32, 1] as const };
 
   return (
     <div className="landing-shell min-h-[100dvh] bg-[#f6f1e8] text-[#22251f]">

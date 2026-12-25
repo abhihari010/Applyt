@@ -339,4 +339,31 @@ export const jobsApi = {
     }),
 };
 
+export interface PendingAction {
+  id: string;
+  type: "UPDATE_STATUS" | "ADD_NOTE" | "CREATE_REMINDER";
+  applicationId: string;
+  summary: string;
+  expiresAt: string;
+}
+
+export interface AgentReply {
+  response: string;
+  pendingActions: PendingAction[];
+}
+
+export const agentApi = {
+  // The time zone lets the assistant turn "next Monday at 9" into a real reminder time.
+  chat: (userMessage: string, conversationId: string) =>
+    api.post<AgentReply>("/agent/chat", {
+      userMessage,
+      conversationId,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }),
+
+  confirm: (actionId: string) => api.post(`/agent/actions/${actionId}/confirm`),
+
+  reject: (actionId: string) => api.post(`/agent/actions/${actionId}/reject`),
+};
+
 export default api;

@@ -63,8 +63,8 @@ A comprehensive job application tracking system that helps users manage their jo
 
 ### Backend
 
-- Framework: Spring Boot 3.1.0
-- Language: Java 17
+- Framework: Spring Boot 3.2.0
+- Language: Java 21
 - Database: PostgreSQL 15
 - ORM: Hibernate/JPA
 - Security: Spring Security 6, JWT (jjwt)
@@ -105,7 +105,7 @@ Some improvements that are currently being made are rate limiting as well as uni
 
 **Backend:**
 
-- Java 17 or higher
+- Java 21 or higher
 - Maven 3.8+
 - PostgreSQL 13+
 

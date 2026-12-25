@@ -55,7 +55,7 @@ public class ApplicationController {
             @RequestParam(defaultValue = "1000") int size) {
 
         PageRequest pageRequest = PageRequest.of(page, Math.min(size, 1000), Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<ApplicationDTO> apps = applicationService.getApplications(userId, status, q, from, to, includeArchived,
+        Page<ApplicationDTO> apps = applicationService.getApplications(userId, status, null, q, from, to, includeArchived,
                 pageRequest);
         return ResponseEntity.ok(apps);
     }
