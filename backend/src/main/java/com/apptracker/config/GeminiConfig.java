@@ -8,11 +8,18 @@ import org.springframework.context.annotation.Configuration;
 
 import com.apptracker.agent.AgentTools;
 import com.apptracker.agent.Assistant;
+import com.apptracker.exception.BadRequestException;
+import com.apptracker.exception.ResourceNotFoundException;
+import com.apptracker.exception.UnauthorizedException;
 
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.service.AiServices;
+import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
+import dev.langchain4j.service.tool.ToolErrorContext;
+import dev.langchain4j.service.tool.ToolErrorHandlerResult;
+import dev.langchain4j.service.tool.ToolExecutionErrorHandler;
 
 @Configuration
 public class GeminiConfig {
@@ -41,6 +48,9 @@ public class GeminiConfig {
                 // AgentService passes the memory itself, already holding the earlier messages.
                 .chatMemoryProvider(conversation -> (ChatMemory) conversation)
                 .maxToolCallingRoundTrips(5)
+                // The arguments weren't valid JSON. The model wrote them, so it can see why and try again.
+                .toolArgumentsErrorHandler(ToolArgumentsErrorHandler.sendExceptionMessageToLlm())
+                .toolExecutionErrorHandler(GeminiConfig::handleToolError)
                 // Never log execution.result(): it holds the user's applications and notes.
                 .afterToolExecution(execution -> {
                     logger.info("Agent tool {} took {}ms failed={}", execution.request().name(),
@@ -50,6 +60,15 @@ public class GeminiConfig {
                             execution.request().arguments());
                 })
                 .build();
+    }
+
+    /** We wrote these messages, so the model may see them. Any other could hold SQL or a user's data. */
+    private static ToolErrorHandlerResult handleToolError(Throwable error, ToolErrorContext context) {
+        if (error instanceof BadRequestException || error instanceof ResourceNotFoundException
+                || error instanceof UnauthorizedException) {
+            return ToolErrorHandlerResult.text(error.getMessage());
+        }
+        return ToolExecutionErrorHandler.failInvocation().handle(error, context);
     }
 
 }
