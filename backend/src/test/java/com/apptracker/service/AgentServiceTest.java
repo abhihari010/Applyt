@@ -122,6 +122,42 @@ public class AgentServiceTest {
         }
 
         @Test
+        void tellsTheModelAboutErrorsItCanFix() {
+                when(gemini.chat(any(ChatRequest.class))).thenReturn(
+                                fakeToolRequest("getApplication", "{\"applicationId\": \"stripe\"}"),
+                                fakeChatResult("Let me look that up."));
+
+                agentService.chat(UUID.randomUUID(), "Open Stripe", ZoneOffset.UTC, UUID.randomUUID());
+
+                assertEquals("Invalid application ID: stripe", toolResultSentToModel().text());
+        }
+
+        @Test
+        void neverSendsTheModelAnUnexpectedError() {
+                UUID userId = UUID.randomUUID();
+                when(gemini.chat(any(ChatRequest.class))).thenReturn(fakeToolRequest("getAnalytics", "{}"),
+                                fakeChatResult("Something went wrong."));
+                when(analyticsService.getAnalytics(userId))
+                                .thenThrow(new DataIntegrityViolationException("SELECT secret FROM applications"));
+
+                assertThrows(DataIntegrityViolationException.class,
+                                () -> agentService.chat(userId, "How am I doing?", ZoneOffset.UTC, UUID.randomUUID()));
+                verify(gemini, times(1)).chat(any(ChatRequest.class));
+        }
+
+        @Test
+        void letsTheModelFixArgumentsThatAreNotValidJson() {
+                when(gemini.chat(any(ChatRequest.class))).thenReturn(
+                                fakeToolRequest("searchApplications", "{\"status\": "),
+                                fakeChatResult("You have 1 application."));
+
+                String answer = agentService.chat(UUID.randomUUID(), "What have I applied to?", ZoneOffset.UTC,
+                                UUID.randomUUID()).response();
+
+                assertEquals("You have 1 application.", answer);
+        }
+
+        @Test
         void testSearchingForApplications() {
                 UUID userId = UUID.randomUUID();
                 when(gemini.chat(any(ChatRequest.class))).thenReturn(
