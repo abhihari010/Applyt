@@ -89,3 +89,9 @@ app:
 
 gemini:
   api-key: ${GEMINI_API_KEY}
+
+# Upgrades stay hidden until all three are set.
+stripe:
+  secret-key: ${STRIPE_SECRET_KEY:}
+  price-id: ${STRIPE_PRICE_ID:}
+  webhook-secret: ${STRIPE_WEBHOOK_SECRET:}

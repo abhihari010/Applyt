@@ -1,5 +1,6 @@
 package com.apptracker.integration;
 
+import com.apptracker.billing.StripeGateway;
 import com.apptracker.model.ApplicationEntity;
 import com.apptracker.model.User;
 import com.apptracker.repository.ApplicationRepository;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -55,12 +57,16 @@ import java.util.concurrent.atomic.AtomicInteger;
         "r2.endpoint=http://localhost:1",
         "app.frontend-url=http://frontend.test",
         "app.security.trust-proxy-headers=false",
-        "gemini.api-key=test"
+        "gemini.api-key=test",
+        "stripe.secret-key=sk_test_unused",
+        "stripe.price-id=price_test",
+        "stripe.webhook-secret=" + IntegrationTestBase.STRIPE_WEBHOOK_SECRET
 })
 @AutoConfigureMockMvc
 abstract class IntegrationTestBase {
 
     static final String JWT_SECRET = "integration-test-secret-integration-test-secret-0123456789";
+    static final String STRIPE_WEBHOOK_SECRET = "whsec_integration_test";
     static final String PASSWORD = "Zx9vQm2LtR";
 
     static final EmbeddedPostgres POSTGRES = startPostgres();
@@ -95,6 +101,8 @@ abstract class IntegrationTestBase {
 
     @MockBean EmailService emailService;
     @MockBean R2StorageService r2;
+    // Real, for its signature check. Tests fake the calls that would reach Stripe.
+    @SpyBean StripeGateway stripe;
     // Mocked because its @PostConstruct fetches a README from GitHub.
     @MockBean ScheduledTaskService scheduledTasks;
 

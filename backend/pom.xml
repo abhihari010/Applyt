@@ -149,6 +149,11 @@
             <artifactId>langchain4j</artifactId>
             <version>1.25.0</version>
         </dependency>
+        <dependency>
+            <groupId>com.stripe</groupId>
+            <artifactId>stripe-java</artifactId>
+            <version>35.0.0</version>
+        </dependency>
     </dependencies>
 
     <build>

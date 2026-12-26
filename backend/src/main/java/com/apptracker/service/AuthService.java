@@ -1,5 +1,8 @@
 package com.apptracker.service;
 
+import com.apptracker.billing.StripeGateway;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import java.util.Optional;
 import com.apptracker.dto.RegisterResponse;
 import com.apptracker.dto.UserDTO;
 import com.apptracker.exception.UnverifiedEmailException;
@@ -32,18 +35,23 @@ public class AuthService {
     private final EmailService emailService;
     private final R2StorageService r2StorageService;
     private final VerifyEmailTokenRepository emailVerificationTokenRepository;
+    private final JdbcClient jdbc;
+    private final StripeGateway stripe;
     private final String frontendUrl;
     private final BCryptPasswordEncoder pwEncoder = new BCryptPasswordEncoder();
 
     public AuthService(UserRepository userRepo, AttachmentRepository attachmentRepo,
             EmailService emailService, R2StorageService r2StorageService,
             VerifyEmailTokenRepository emailVerificationTokenRepository,
+            JdbcClient jdbc, StripeGateway stripe,
             @Value("${app.frontend-url}") String frontendUrl) {
         this.userRepo = userRepo;
         this.attachmentRepo = attachmentRepo;
         this.emailService = emailService;
         this.r2StorageService = r2StorageService;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
+        this.jdbc = jdbc;
+        this.stripe = stripe;
         this.frontendUrl = frontendUrl;
     }
 
@@ -204,7 +212,7 @@ public class AuthService {
     }
 
     /**
-     * Delete user account and all associated files
+     * Delete user account and all associated files, and stop their subscription
      */
     public void deleteAccount(UUID userId) {
         if (!userRepo.existsById(userId)) {
@@ -213,6 +221,26 @@ public class AuthService {
 
         // Get all attachments for this user's applications
         List<Attachment> attachments = attachmentRepo.findAllByUserId(userId);
+
+        // Locked, so a checkout can't save a Stripe customer in the meantime.
+        Optional<String> stripeCustomer = jdbc.sql("""
+                SELECT stripe_customer_id FROM users WHERE id = :id FOR UPDATE
+                """).param("id", userId).query(String.class).optional();
+
+        // Delete user (cascades will handle database cleanup)
+        userRepo.deleteById(userId);
+        userRepo.flush();
+
+        // Rolls the deletion back if it fails: a deleted account must not keep being charged.
+        if (stripeCustomer.isPresent()) {
+            try {
+                stripe.deleteCustomer(stripeCustomer.get());
+            } catch (IllegalStateException e) {
+                AppLogger.error("Failed to delete a Stripe customer", e);
+                throw new IllegalStateException(
+                        "We couldn't cancel your subscription, so your account wasn't deleted. Please try again.", e);
+            }
+        }
 
         // Delete all files from R2
         for (Attachment attachment : attachments) {
@@ -223,9 +251,6 @@ public class AuthService {
                 // Continue with deletion even if R2 deletion fails
             }
         }
-
-        // Delete user (cascades will handle database cleanup)
-        userRepo.deleteById(userId);
     }
 
     /**
