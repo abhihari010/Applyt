@@ -6,11 +6,12 @@ import { agentApi } from "../api";
 import AssistantPanel from "./AssistantPanel";
 
 vi.mock("../api", () => ({
-  agentApi: { chat: vi.fn(), confirm: vi.fn(), reject: vi.fn() },
+  agentApi: { usage: vi.fn(), chat: vi.fn(), confirm: vi.fn(), reject: vi.fn() },
 }));
 vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 
 const chat = vi.mocked(agentApi.chat);
+const usage = vi.mocked(agentApi.usage);
 const confirm = vi.mocked(agentApi.confirm);
 
 const action = (id: string) => ({
@@ -43,6 +44,21 @@ describe("AssistantPanel", () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.clearAllMocks();
+    usage.mockResolvedValue({ data: { used: 0, limit: 30 } } as never);
+  });
+
+  it("shows how many messages are used and updates it after each one", async () => {
+    usage.mockResolvedValueOnce({ data: { used: 11, limit: 30 } } as never);
+    usage.mockResolvedValueOnce({ data: { used: 12, limit: 30 } } as never);
+    chat.mockRejectedValueOnce({ response: { status: 500 } });
+    renderPanel();
+    expect(usage).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Applyt" }));
+    expect(await screen.findByText("11 of 30 messages this month")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "Hi{Enter}");
+
+    expect(await screen.findByText("12 of 30 messages this month")).toBeInTheDocument();
   });
 
   it("shows a proposed change and applies it only when confirmed", async () => {

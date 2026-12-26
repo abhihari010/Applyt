@@ -1,5 +1,5 @@
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRightLeft,
@@ -80,6 +80,12 @@ export default function AssistantPanel() {
   const [sending, setSending] = useState(false);
 
   const queryClient = useQueryClient();
+  const usageKey = ["assistantUsage", user?.id];
+  const { data: usage } = useQuery({
+    queryKey: usageKey,
+    queryFn: () => agentApi.usage().then((res) => res.data),
+    enabled: open,
+  });
   const reduceMotion = useReducedMotion();
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -129,6 +135,8 @@ export default function AssistantPanel() {
       addTurn({ id: newId(), role: "error", text: errorMessage(chatError), retry: outOfMessages ? undefined : message });
     } finally {
       setSending(false);
+      // Failed messages can count too.
+      void queryClient.invalidateQueries({ queryKey: usageKey });
       inputRef.current?.focus();
     }
   };
@@ -303,7 +311,14 @@ export default function AssistantPanel() {
                   <ArrowUp className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-              <p className="mt-2 text-xs text-neutral-600">Enter to send, Shift+Enter for a new line</p>
+              <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-xs text-neutral-600">
+                <p>Enter to send, Shift+Enter for a new line</p>
+                {usage && (
+                  <p className="tabular-nums">
+                    {usage.used} of {usage.limit} messages this month
+                  </p>
+                )}
+              </div>
             </form>
           </motion.aside>
         )}

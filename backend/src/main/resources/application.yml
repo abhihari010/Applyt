@@ -81,7 +81,9 @@ app:
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
     cookie-same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
   assistant:
+    # Per user, on the free plan and on Pro.
     monthly-messages: ${ASSISTANT_MONTHLY_MESSAGES:30}
+    pro-monthly-messages: ${ASSISTANT_PRO_MONTHLY_MESSAGES:300}
   security:
     trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}
 

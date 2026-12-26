@@ -352,7 +352,14 @@ export interface AgentReply {
   pendingActions: PendingAction[];
 }
 
+export interface AssistantUsage {
+  used: number;
+  limit: number;
+}
+
 export const agentApi = {
+  usage: () => api.get<AssistantUsage>("/agent/usage"),
+
   // The time zone lets the assistant turn "next Monday at 9" into a real reminder time.
   chat: (userMessage: string, conversationId: string) =>
     api.post<AgentReply>("/agent/chat", {
