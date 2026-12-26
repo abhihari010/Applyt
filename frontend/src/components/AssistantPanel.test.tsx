@@ -85,14 +85,15 @@ describe("AssistantPanel", () => {
     expect(await screen.findByText(/Check the application before asking again/)).toBeInTheDocument();
   });
 
-  it("shows which limit was reached", async () => {
-    const error = "You've reached the assistant's daily limit. Try again in 5 hours.";
-    chat.mockRejectedValueOnce({ response: { status: 429, data: { error } } });
+  it("shows the monthly limit without a retry", async () => {
+    const error = "You've used all 30 of your assistant messages for this month. You can send more from January 1.";
+    chat.mockRejectedValueOnce({ response: { status: 429, data: { error, code: "MONTHLY_LIMIT" } } });
     renderPanel();
     await userEvent.click(screen.getByRole("button", { name: "Ask Applyt" }));
     await userEvent.type(screen.getByLabelText("Message the assistant"), "Hi{Enter}");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(error);
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
   it("offers a retry when the chat request fails", async () => {

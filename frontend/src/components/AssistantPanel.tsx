@@ -19,7 +19,7 @@ import { useAuth } from "../hooks/useAuth";
 type Turn =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "assistant"; text: string; actions: PendingAction[] }
-  | { id: string; role: "error"; text: string; retry: string };
+  | { id: string; role: "error"; text: string; retry?: string };
 
 type ActionState = "pending" | "working" | "confirmed" | "dismissed" | "expired" | "gone" | "failed";
 
@@ -60,10 +60,11 @@ function loadThread(key: string): Thread {
   }
 }
 
-function errorMessage(error: unknown): string {
-  const response = (error as { response?: { status?: number; data?: { error?: string } } }).response;
+type ChatError = { response?: { status?: number; data?: { error?: string; code?: string } } };
+
+function errorMessage({ response }: ChatError): string {
   if (!response) return "Couldn't reach the server. Check your connection and try again.";
-  // The server says whether it's the per-minute or the daily limit.
+  // The server says whether it's the per-minute or the monthly limit.
   if (response.status === 429) return response.data?.error ?? "Too many requests. Please try again later.";
   return "The assistant couldn't answer that. Try again.";
 }
@@ -122,7 +123,10 @@ export default function AssistantPanel() {
         },
       }));
     } catch (error) {
-      addTurn({ id: newId(), role: "error", text: errorMessage(error), retry: message });
+      const chatError = error as ChatError;
+      // Retrying can't work until next month.
+      const outOfMessages = chatError.response?.data?.code === "MONTHLY_LIMIT";
+      addTurn({ id: newId(), role: "error", text: errorMessage(chatError), retry: outOfMessages ? undefined : message });
     } finally {
       setSending(false);
       inputRef.current?.focus();
@@ -235,6 +239,7 @@ export default function AssistantPanel() {
                   );
                 }
                 if (turn.role === "error") {
+                  const { retry: message } = turn;
                   return (
                     <div
                       key={turn.id}
@@ -242,14 +247,16 @@ export default function AssistantPanel() {
                       className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
                     >
                       <span className="py-1">{turn.text}</span>
-                      <button
-                        type="button"
-                        onClick={() => retry(turn.id, turn.retry)}
-                        disabled={sending}
-                        className="shrink-0 rounded-md px-2 py-1 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
-                      >
-                        Retry
-                      </button>
+                      {message && (
+                        <button
+                          type="button"
+                          onClick={() => retry(turn.id, message)}
+                          disabled={sending}
+                          className="shrink-0 rounded-md px-2 py-1 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
+                        >
+                          Retry
+                        </button>
+                      )}
                     </div>
                   );
                 }

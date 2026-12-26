@@ -100,6 +100,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
     }
 
+    // Like RateLimitingFilter's 429, plus a code: the assistant panel offers no retry for this one.
+    @ExceptionHandler(MonthlyLimitException.class)
+    public ResponseEntity<Map<String, String>> handleMonthlyLimit(MonthlyLimitException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+                "error", ex.getMessage(),
+                "code", "MONTHLY_LIMIT"));
+    }
+
     @ExceptionHandler(UnverifiedEmailException.class)
     public ResponseEntity<?> handleUnverifiedEmail(UnverifiedEmailException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(

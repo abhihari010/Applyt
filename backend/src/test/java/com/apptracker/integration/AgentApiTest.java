@@ -2,16 +2,22 @@ package com.apptracker.integration;
 
 import com.apptracker.model.User;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class AgentApiTest extends IntegrationTestBase {
+
+    @Autowired JdbcTemplate jdbc;
 
     /** An empty message is refused after the rate limiter and before the model, so nothing calls Gemini. */
     private ResultActions chat(User user, String path) throws Exception {
@@ -23,6 +29,21 @@ class AgentApiTest extends IntegrationTestBase {
     void chatNeedsAConversationId() throws Exception {
         mvc.perform(withJson(as(verifiedUser(), post("/api/agent/chat")), Map.of("userMessage", "Hi")))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void theMonthlyLimitAnswers429WithAMessageForTheUser() throws Exception {
+        User user = verifiedUser();
+        jdbc.update("""
+                INSERT INTO assistant_usage (user_id, month, messages)
+                VALUES (?, date_trunc('month', now() AT TIME ZONE 'UTC'), 30)
+                """, user.getId());
+
+        mvc.perform(withJson(as(user, post("/api/agent/chat")),
+                Map.of("userMessage", "Hi", "conversationId", UUID.randomUUID(), "timeZone", "UTC")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("You've used all 30")))
+                .andExpect(jsonPath("$.code").value("MONTHLY_LIMIT"));
     }
 
     @Test
