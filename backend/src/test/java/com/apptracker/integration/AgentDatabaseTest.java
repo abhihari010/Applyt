@@ -1,9 +1,11 @@
 package com.apptracker.integration;
 
 import com.apptracker.agent.AgentTools;
+import com.apptracker.agent.AssistantUsage;
 import com.apptracker.agent.PendingAction;
 import com.apptracker.agent.PendingActionStore;
 import com.apptracker.config.GeminiConfig;
+import com.apptracker.exception.MonthlyLimitException;
 import com.apptracker.exception.ResourceNotFoundException;
 import com.apptracker.model.ApplicationEntity;
 import com.apptracker.model.Note;
@@ -46,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -55,6 +58,7 @@ class AgentDatabaseTest extends IntegrationTestBase {
     @Autowired AgentTools tools;
     @Autowired ChatExchangeRepository exchanges;
     @Autowired PendingActionStore pendingActions;
+    @Autowired AssistantUsage usage;
     @Autowired NoteRepository notes;
     @Autowired ReminderRepository reminders;
     @Autowired JdbcTemplate jdbc;
@@ -75,7 +79,7 @@ class AgentDatabaseTest extends IntegrationTestBase {
     /** A new one shares nothing with the last but the database, like the app after a restart. */
     private AgentService newAgent() {
         return new AgentService(new GeminiConfig().assistant(gemini, tools), pendingActions,
-                null, null, null, exchanges);
+                null, null, null, exchanges, usage);
     }
 
     private static ChatResponse answer(String text) {
@@ -216,6 +220,60 @@ class AgentDatabaseTest extends IntegrationTestBase {
         assertThat(exchanges.findTop10ByUserIdAndConversationIdOrderByIdDesc(user.getId(), conversation)).isNotEmpty();
         assertThat(jdbc.queryForList("SELECT id FROM pending_actions WHERE user_id = ?", UUID.class, user.getId()))
                 .containsExactly(current.id());
+    }
+
+    /** Sets how many messages the user has sent in the current month, or in an earlier one. */
+    private void setUsage(int monthsAgo, int messages) {
+        jdbc.update("""
+                INSERT INTO assistant_usage (user_id, month, messages)
+                VALUES (?, date_trunc('month', now() AT TIME ZONE 'UTC') - ? * interval '1 month', ?)
+                """, user.getId(), monthsAgo, messages);
+    }
+
+    @Test
+    void theMonthlyLimitSurvivesARestartAndStopsBeforeTheModel() {
+        when(gemini.chat(any(ChatRequest.class))).thenReturn(answer("Hello"));
+        setUsage(0, 29);
+        ask(user, "The 30th", conversation);
+
+        agent = newAgent();
+        assertThatThrownBy(() -> ask(user, "The 31st", conversation)).isInstanceOf(MonthlyLimitException.class)
+                .hasMessageContaining("all 30 of your assistant messages");
+        verify(gemini, times(1)).chat(any(ChatRequest.class));
+
+        ask(verifiedUser(), "Someone else's first", conversation);
+    }
+
+    @Test
+    void lastMonthsMessagesDoNotCount() {
+        when(gemini.chat(any(ChatRequest.class))).thenReturn(answer("Hello"));
+        setUsage(1, 30);
+
+        ask(user, "Hi", conversation);
+    }
+
+    @Test
+    void messagesSentAtTheSameMomentCannotPassTheLimit() throws Exception {
+        setUsage(0, 28);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        int counted = 0;
+        try {
+            List<Callable<Object>> messages = Collections.nCopies(4, () -> {
+                usage.countMessage(user.getId());
+                return null;
+            });
+            for (Future<Object> message : pool.invokeAll(messages)) {
+                try {
+                    message.get();
+                    counted++;
+                } catch (ExecutionException e) {
+                    assertThat(e.getCause()).isInstanceOf(MonthlyLimitException.class);
+                }
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertThat(counted).isEqualTo(2);
     }
 
     private void expire(PendingAction action) {

@@ -2,9 +2,7 @@ package com.apptracker.config;
 
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
-import io.github.bucket4j.ConsumptionProbe;
 import io.github.bucket4j.Refill;
-import io.github.bucket4j.TimeMeter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,8 +32,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     // Store buckets per IP address, or per user for the assistant
     private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
     private final boolean trustProxyHeaders;
-    // Tests replace this to move time forward.
-    TimeMeter clock = TimeMeter.SYSTEM_MILLISECONDS;
 
     public RateLimitingFilter(
             @Value("${app.security.trust-proxy-headers:false}") boolean trustProxyHeaders) {
@@ -53,31 +49,19 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         if (shouldRateLimit(uri)) {
             Bucket bucket = resolveBucket(getClientKey(request, uri), uri);
 
-            ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
-            if (probe.isConsumed()) {
+            if (bucket.tryConsume(1)) {
                 // Request allowed
                 filterChain.doFilter(request, response);
             } else {
                 // Rate limit exceeded
                 response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
                 response.setContentType("application/json");
-                response.getWriter().write("{\"error\":\"" + limitMessage(uri, probe) + "\"}");
+                response.getWriter().write("{\"error\":\"Too many requests. Please try again later.\"}");
             }
         } else {
             // No rate limiting for this endpoint
             filterChain.doFilter(request, response);
         }
-    }
-
-    private static String limitMessage(String uri, ConsumptionProbe probe) {
-        Duration wait = Duration.ofNanos(probe.getNanosToWaitForRefill());
-        // Only the daily limit can mean a wait of more than a minute here.
-        if (uri.startsWith(AGENT_CHAT) && wait.compareTo(Duration.ofMinutes(1)) > 0) {
-            long hours = wait.plusHours(1).minusNanos(1).toHours();
-            return "You've reached the assistant's daily limit. Try again in "
-                    + (hours == 1 ? "an hour." : hours + " hours.");
-        }
-        return "Too many requests. Please try again later.";
     }
 
     /**
@@ -118,13 +102,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             // Password reset: 3 attempts per hour
             limit = Bandwidth.classic(3, Refill.intervally(3, Duration.ofHours(1)));
         } else if (uri.startsWith(AGENT_CHAT)) {
-            // Assistant: 10 messages per minute and 50 per day. Each one can make up to 6 model calls.
-            // ponytail: in memory, so a restart resets the count. Move it to a table if the cap must be strict.
-            return Bucket.builder()
-                    .withCustomTimePrecision(clock)
-                    .addLimit(Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1))))
-                    .addLimit(Bandwidth.classic(50, Refill.intervally(50, Duration.ofDays(1))))
-                    .build();
+            // Assistant: 10 messages per minute. Each one can make up to 6 model calls.
+            // AssistantUsage holds the monthly limit.
+            limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         } else {
             // Default: 10 requests per minute
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));

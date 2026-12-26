@@ -1,6 +1,5 @@
 package com.apptracker.config;
 
-import io.github.bucket4j.TimeMeter;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -8,9 +7,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-
-import java.time.Duration;
-import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,40 +45,6 @@ class RateLimitingFilterTest {
         assertThat(blocked.getStatus()).isEqualTo(429);
         assertThat(blocked.getContentType()).isEqualTo("application/json");
         assertThat(blocked.getContentAsString()).contains("Too many requests");
-    }
-
-    @Test
-    void assistantAllowsFiftyMessagesADay() throws Exception {
-        AtomicLong now = new AtomicLong();
-        RateLimitingFilter filter = new RateLimitingFilter(false);
-        filter.clock = new TimeMeter() {
-            @Override
-            public long currentTimeNanos() {
-                return now.get();
-            }
-
-            @Override
-            public boolean isWallClockBased() {
-                return false;
-            }
-        };
-        for (int minute = 0; minute < 5; minute++) {
-            for (int i = 0; i < 10; i++) {
-                assertThat(send(filter, request("/api/agent/chat", "1.1.1.1")).getStatus()).isEqualTo(200);
-            }
-            if (minute == 0) {
-                assertThat(send(filter, request("/api/agent/chat", "1.1.1.1")).getContentAsString())
-                        .contains("Too many requests");
-            }
-            now.addAndGet(Duration.ofMinutes(1).toNanos());
-        }
-
-        MockHttpServletResponse blocked = send(filter, request("/api/agent/chat", "1.1.1.1"));
-        assertThat(blocked.getStatus()).isEqualTo(429);
-        assertThat(blocked.getContentAsString()).contains("daily limit. Try again in 24 hours.");
-
-        now.set(Duration.ofDays(1).toNanos());
-        assertThat(send(filter, request("/api/agent/chat", "1.1.1.1")).getStatus()).isEqualTo(200);
     }
 
     @Test

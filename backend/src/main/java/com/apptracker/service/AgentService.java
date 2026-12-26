@@ -19,6 +19,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.apptracker.agent.Assistant;
+import com.apptracker.agent.AssistantUsage;
 import com.apptracker.agent.PendingAction;
 import com.apptracker.agent.PendingActionStore;
 import com.apptracker.dto.CreateNoteRequest;
@@ -49,18 +50,23 @@ public class AgentService {
     private final NoteService noteService;
     private final ReminderService reminderService;
     private final ChatExchangeRepository exchanges;
+    private final AssistantUsage usage;
 
     public AgentService(Assistant assistant, PendingActionStore pendingActions, ApplicationService appService,
-            NoteService noteService, ReminderService reminderService, ChatExchangeRepository exchanges) {
+            NoteService noteService, ReminderService reminderService, ChatExchangeRepository exchanges,
+            AssistantUsage usage) {
         this.assistant = assistant;
         this.pendingActions = pendingActions;
         this.appService = appService;
         this.noteService = noteService;
         this.reminderService = reminderService;
         this.exchanges = exchanges;
+        this.usage = usage;
     }
 
     public Reply chat(UUID userId, String userMessage, ZoneId zone, UUID conversationId) {
+        // Before the model runs, and not given back if it fails: a failed message can still cost money.
+        usage.countMessage(userId);
         // The write tools add what they propose here, so the reply can carry the Confirm buttons.
         List<PendingAction> proposed = new ArrayList<>();
         InvocationParameters params = InvocationParameters.from(Map.of(

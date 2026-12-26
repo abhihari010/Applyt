@@ -33,6 +33,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
 
 import com.apptracker.agent.AgentTools;
 import com.apptracker.agent.Assistant;
+import com.apptracker.agent.AssistantUsage;
 import com.apptracker.agent.PendingAction;
 import com.apptracker.agent.PendingActionStore;
 import com.apptracker.config.GeminiConfig;
@@ -67,7 +68,7 @@ public class AgentServiceTest {
                         new AgentTools(appService, analyticsService, scheduledTaskService,
                                         noteService, pendingActions));
         private final AgentService agentService = new AgentService(assistant, pendingActions, appService,
-                        noteService, reminderService, exchanges);
+                        noteService, reminderService, exchanges, mock(AssistantUsage.class));
 
         private ChatResponse fakeToolRequest(String toolName, String arguments) {
                 ToolExecutionRequest toolExecutionRequest = ToolExecutionRequest.builder()
