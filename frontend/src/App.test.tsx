@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 import { agentApi } from "./api";
 import App from "./App";
 
-vi.mock("./api", () => ({ agentApi: { chat: vi.fn(), confirm: vi.fn(), reject: vi.fn() } }));
+vi.mock("./api", () => ({ agentApi: { usage: vi.fn(() => Promise.resolve({ data: { used: 0, limit: 30 } })), chat: vi.fn(), confirm: vi.fn(), reject: vi.fn() } }));
 vi.mock("./AuthContext", () => ({ AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-1" }, isLoading: false }) }));
 vi.mock("./pages/Dashboard", () => ({ default: () => <Link to="/board">Go to board</Link> }));

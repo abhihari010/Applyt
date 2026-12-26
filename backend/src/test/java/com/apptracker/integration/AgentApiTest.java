@@ -11,6 +11,7 @@ import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -44,6 +45,20 @@ class AgentApiTest extends IntegrationTestBase {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("You've used all 30")))
                 .andExpect(jsonPath("$.code").value("MONTHLY_LIMIT"));
+    }
+
+    @Test
+    void usageShowsOnlyTheUsersOwnCount() throws Exception {
+        User user = verifiedUser();
+        jdbc.update("""
+                INSERT INTO assistant_usage (user_id, month, messages)
+                VALUES (?, date_trunc('month', now() AT TIME ZONE 'UTC'), 12)
+                """, user.getId());
+
+        mvc.perform(as(user, get("/api/agent/usage"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.used").value(12)).andExpect(jsonPath("$.limit").value(30));
+        mvc.perform(as(verifiedUser(), get("/api/agent/usage"))).andExpect(jsonPath("$.used").value(0));
+        mvc.perform(browser(get("/api/agent/usage"))).andExpect(status().isUnauthorized());
     }
 
     @Test

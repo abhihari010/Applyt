@@ -245,6 +245,21 @@ class AgentDatabaseTest extends IntegrationTestBase {
     }
 
     @Test
+    void proUsersGetTheProLimit() {
+        setUsage(0, 299);
+        assertThat(usage.thisMonth(user.getId())).isEqualTo(new AssistantUsage.Usage(299, 30));
+        assertThatThrownBy(() -> usage.countMessage(user.getId())).isInstanceOf(MonthlyLimitException.class);
+
+        jdbc.update("UPDATE users SET plan = 'PRO' WHERE id = ?", user.getId());
+        users.save(user); // Saving the profile must not reset the plan.
+
+        usage.countMessage(user.getId());
+        assertThat(usage.thisMonth(user.getId())).isEqualTo(new AssistantUsage.Usage(300, 300));
+        assertThatThrownBy(() -> usage.countMessage(user.getId())).isInstanceOf(MonthlyLimitException.class)
+                .hasMessageContaining("all 300 of your assistant messages");
+    }
+
+    @Test
     void lastMonthsMessagesDoNotCount() {
         when(gemini.chat(any(ChatRequest.class))).thenReturn(answer("Hello"));
         setUsage(1, 30);
