@@ -357,6 +357,21 @@ export interface AssistantUsage {
   limit: number;
 }
 
+export interface Billing {
+  plan: "FREE" | "PRO";
+  freeLimit: number;
+  proLimit: number;
+  canUpgrade: boolean;
+  canManage: boolean;
+}
+
+export const billingApi = {
+  get: () => api.get<Billing>("/billing"),
+  // Both answer with a page on Stripe to send the user to.
+  checkout: () => api.post<{ url: string }>("/billing/checkout"),
+  portal: () => api.post<{ url: string }>("/billing/portal"),
+};
+
 export const agentApi = {
   usage: () => api.get<AssistantUsage>("/agent/usage"),
 

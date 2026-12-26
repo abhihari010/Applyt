@@ -1,5 +1,6 @@
 package com.apptracker.security;
 
+import com.apptracker.controller.BillingController;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,7 +24,9 @@ public class CsrfHeaderFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
-        return SAFE_METHODS.contains(request.getMethod()) || !request.getRequestURI().startsWith("/api/");
+        return SAFE_METHODS.contains(request.getMethod()) || !request.getRequestURI().startsWith("/api/")
+                // Stripe can't send the header. The webhook uses no cookies and checks a signature instead.
+                || request.getRequestURI().equals(BillingController.WEBHOOK);
     }
 
     @Override

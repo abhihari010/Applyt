@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 import com.apptracker.exception.MonthlyLimitException;
 
-/** Counts each user's messages per month, because each one costs money. The limit depends on their plan. */
+/** Counts each user's messages per month, because each one costs money. Each plan has its own limit and count. */
 @Component
 public class AssistantUsage {
 
@@ -32,21 +32,29 @@ public class AssistantUsage {
 
     /** How many messages the user has sent this month, and how many their plan allows. */
     public Usage thisMonth(UUID userId) {
-        int used = jdbc.sql("SELECT messages FROM assistant_usage WHERE user_id = :userId AND month = :month")
+        String plan = planOf(userId);
+        int used = jdbc.sql("SELECT " + countColumn(plan) + " FROM assistant_usage WHERE user_id = :userId AND month = :month")
                 .param("userId", userId)
                 .param("month", currentMonth())
                 .query(Integer.class)
                 .optional()
                 .orElse(0);
-        return new Usage(used, limitFor(userId));
+        return new Usage(used, limitOf(plan));
     }
 
-    private int limitFor(UUID userId) {
-        String plan = jdbc.sql("SELECT plan FROM users WHERE id = :userId")
+    public int limitOf(String plan) {
+        return "PRO".equals(plan) ? proLimit : freeLimit;
+    }
+
+    private static String countColumn(String plan) {
+        return "PRO".equals(plan) ? "pro_messages" : "messages";
+    }
+
+    private String planOf(UUID userId) {
+        return jdbc.sql("SELECT plan FROM users WHERE id = :userId")
                 .param("userId", userId)
                 .query(String.class)
                 .single();
-        return "PRO".equals(plan) ? proLimit : freeLimit;
     }
 
     private static LocalDate currentMonth() {
@@ -56,14 +64,16 @@ public class AssistantUsage {
     /** Counts one message, or throws if the user has none left this month. */
     public void countMessage(UUID userId) {
         LocalDate month = currentMonth();
-        int monthlyLimit = limitFor(userId);
+        String plan = planOf(userId);
+        int monthlyLimit = limitOf(plan);
         // One statement checks and counts, so messages sent at the same moment can't pass the limit together.
         int counted = jdbc.sql("""
-                INSERT INTO assistant_usage AS usage (user_id, month, messages)
-                SELECT :userId, :month, 1 WHERE :limit > 0
-                ON CONFLICT (user_id, month) DO UPDATE SET messages = usage.messages + 1
-                WHERE usage.messages < :limit
-                """)
+                INSERT INTO assistant_usage AS usage (user_id, month, messages, pro_messages)
+                SELECT :userId, :month, :free, 1 - :free WHERE :limit > 0
+                ON CONFLICT (user_id, month) DO UPDATE SET %1$s = usage.%1$s + 1
+                WHERE usage.%1$s < :limit
+                """.formatted(countColumn(plan)))
+                .param("free", "PRO".equals(plan) ? 0 : 1)
                 .param("userId", userId)
                 .param("month", month)
                 .param("limit", monthlyLimit)

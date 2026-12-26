@@ -1,5 +1,6 @@
 package com.apptracker.config;
 
+import com.apptracker.controller.BillingController;
 import com.apptracker.security.CsrfHeaderFilter;
 import com.apptracker.security.JwtAuthFilter;
 import com.apptracker.security.OAuth2SuccessHandler;
@@ -65,7 +66,8 @@ public class SecurityConfig {
                                                                 "/api/auth/verify-email",
                                                                 "/api/auth/resend-verification-email",
                                                                 "/api/forgot-password/**", "/oauth2/**",
-                                                                "/login/oauth2/**", "/api/jobs/open-internships")
+                                                                "/login/oauth2/**", "/api/jobs/open-internships",
+                                                                BillingController.WEBHOOK)
                                                 .permitAll()
                                                 .anyRequest().authenticated())
                                 // The frontend needs a 401 to know it should refresh

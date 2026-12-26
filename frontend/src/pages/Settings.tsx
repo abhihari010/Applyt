@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { authApi, session } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import DeleteAccountModal from "../components/DeleteAccountModal";
+import PlanSettings from "../components/PlanSettings";
 import { AppShell, PageHeader } from "../components/AppShell";
 
 interface ProfileForm {
@@ -23,9 +25,11 @@ interface PreferencesForm {
 
 export default function Settings() {
   const { user, refreshUser } = useAuth();
+  const [params] = useSearchParams();
+  // Stripe sends people back to ?tab=plan.
   const [activeTab, setActiveTab] = useState<
-    "profile" | "security" | "preferences"
-  >("profile");
+    "profile" | "security" | "preferences" | "plan"
+  >(params.get("tab") === "plan" ? "plan" : "profile");
   const [profileForm, setProfileForm] = useState<ProfileForm>({
     name: "",
     email: "",
@@ -220,7 +224,7 @@ export default function Settings() {
 
         {/* Tabs */}
         <div className="surface mb-6 p-1">
-          <nav className="grid grid-cols-3 gap-1">
+          <nav className="grid grid-cols-2 gap-1 sm:grid-cols-4">
             <button
               onClick={() => setActiveTab("profile")}
               className={`applet-button rounded-lg px-3 py-2 text-sm font-semibold ${
@@ -250,6 +254,16 @@ export default function Settings() {
               }`}
             >
               Preferences
+            </button>
+            <button
+              onClick={() => setActiveTab("plan")}
+              className={`applet-button rounded-lg px-3 py-2 text-sm font-semibold ${
+                activeTab === "plan"
+                  ? "bg-brand-700 text-white"
+                  : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950"
+              }`}
+            >
+              Plan
             </button>
           </nav>
         </div>
@@ -535,6 +549,8 @@ export default function Settings() {
             </div>
           </div>
         )}
+
+        {activeTab === "plan" && <PlanSettings />}
 
       {/* Delete Account Modal */}
       <DeleteAccountModal
