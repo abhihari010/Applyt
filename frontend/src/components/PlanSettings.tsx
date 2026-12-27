@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { billingApi } from "../api";
 import { useAuth } from "../hooks/useAuth";
 
@@ -92,6 +92,19 @@ export default function PlanSettings() {
           </button>
         )}
       </div>
+      {billing.canUpgrade && !confirming && (
+        <p className="mt-4 text-sm text-neutral-600">
+          Renews monthly until you cancel. See the{" "}
+          <Link to="/terms-of-service" className="underline">
+            terms and refund rules
+          </Link>{" "}
+          and{" "}
+          <Link to="/privacy-policy" className="underline">
+            privacy policy
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

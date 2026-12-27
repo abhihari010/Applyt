@@ -34,6 +34,10 @@ it("sends a free user to Stripe to pay", async () => {
   vi.mocked(billingApi.checkout).mockResolvedValue({ data: { url: "https://checkout.test" } } as never);
   renderPlan();
 
+  expect(await screen.findByRole("link", { name: "terms and refund rules" })).toHaveAttribute(
+    "href",
+    "/terms-of-service",
+  );
   await userEvent.click(await screen.findByRole("button", { name: "Upgrade to Pro" }));
 
   expect(assign).toHaveBeenCalledWith("https://checkout.test");
