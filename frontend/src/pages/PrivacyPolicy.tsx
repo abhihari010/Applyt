@@ -10,7 +10,7 @@ export default function PrivacyPolicy() {
           <h1 className="text-4xl font-bold text-gray-900 mb-8">
             Privacy Policy
           </h1>
-          <p className="text-gray-600 mb-8">Last updated: December 24, 2026</p>
+          <p className="text-gray-600 mb-8">Last updated: December 27, 2026</p>
 
           <div className="space-y-8 text-gray-700">
             {/* Introduction */}
@@ -57,6 +57,12 @@ export default function PrivacyPolicy() {
                 <li>
                   <strong>Assistant Conversations:</strong> The messages you
                   send to the AI assistant and its replies.
+                </li>
+                <li>
+                  <strong>Billing Information:</strong> If you subscribe to
+                  Applyt Pro, we store your plan and your Stripe customer ID.
+                  You enter your card details on Stripe's page, and we never
+                  receive your full card number.
                 </li>
                 <li>
                   <strong>Support Communications:</strong> Any messages,
@@ -116,6 +122,7 @@ export default function PrivacyPolicy() {
                   applications, managing kanban boards, etc.)
                 </li>
                 <li>Answer your questions through the AI assistant</li>
+                <li>Process payments and manage your subscription</li>
                 <li>Send you service-related updates and notifications</li>
                 <li>Respond to your inquiries and provide customer support</li>
                 <li>Analyze app usage to improve our Service</li>
@@ -170,6 +177,19 @@ export default function PrivacyPolicy() {
                   <strong>Service Providers:</strong> With third-party vendors
                   who assist us in operating our website and app (hosting
                   providers, analytics services, payment processors).
+                </li>
+                <li>
+                  <strong>Payments:</strong> When you choose to upgrade, we send
+                  Stripe your email address and your account ID. Stripe and its
+                  Link service collect your payment details and billing address
+                  to take payment, work out tax, and prevent fraud, as described
+                  in{" "}
+                  <a href="https://stripe.com/privacy" className="underline">
+                    Stripe's privacy policy
+                  </a>
+                  . If you delete your account, we delete your customer record
+                  at Stripe, but Stripe may keep records of past payments. If
+                  you never choose to upgrade, none of this is sent.
                 </li>
                 <li>
                   <strong>AI Assistant:</strong> The assistant is powered by

@@ -349,6 +349,14 @@ export default function Homepage() {
           </div>
         </section>
       </main>
+      <footer className="flex justify-center gap-6 px-4 pb-10 text-sm text-[#596154]">
+        <Link to="/terms-of-service" className="underline">
+          Terms of Service
+        </Link>
+        <Link to="/privacy-policy" className="underline">
+          Privacy Policy
+        </Link>
+      </footer>
     </div>
   );
 }

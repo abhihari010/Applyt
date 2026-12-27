@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import Nav from "../components/Nav";
 
 export default function TermsOfService() {
@@ -10,7 +11,7 @@ export default function TermsOfService() {
           <h1 className="text-4xl font-bold text-gray-900 mb-8">
             Terms of Service
           </h1>
-          <p className="text-gray-600 mb-8">Last updated: January 7, 2026</p>
+          <p className="text-gray-600 mb-8">Last updated: December 27, 2026</p>
 
           <div className="space-y-8 text-gray-700">
             {/* Agreement */}
@@ -161,10 +162,68 @@ export default function TermsOfService() {
               </ul>
             </section>
 
+            {/* Applyt Pro */}
+            <section>
+              <h2 className="text-2xl font-bold text-gray-900 mb-4">
+                8. Applyt Pro, Payments, and Refunds
+              </h2>
+              <p className="mb-3">
+                AppTracker, also called Applyt, is free to use. Applyt Pro is an
+                optional paid subscription that raises your monthly limit on AI
+                assistant messages, currently from 30 to 300.
+              </p>
+              <ul className="list-disc pl-6 space-y-2">
+                <li>
+                  <strong>Price:</strong> Applyt Pro costs $8.00 USD per month,
+                  plus any sales tax or VAT. You see the total before you pay.
+                </li>
+                <li>
+                  <strong>Automatic renewal:</strong> Your subscription renews
+                  every month, and your payment method is charged each time,
+                  until you cancel.
+                </li>
+                <li>
+                  <strong>Cancellation:</strong> You can cancel at any time in
+                  Settings, under Plan, by choosing Manage billing. You keep Pro
+                  until the end of the month you paid for, and you are not
+                  charged again.
+                </li>
+                <li>
+                  <strong>Deleting your account:</strong> This cancels your
+                  subscription and ends Pro immediately. To use the rest of the
+                  month you paid for, cancel first and delete your account
+                  later.
+                </li>
+                <li>
+                  <strong>Refunds:</strong> We do not refund partly used months,
+                  except where the law requires it or where Stripe or Link
+                  decides to issue a refund. If you think you were charged by
+                  mistake, contact us.
+                </li>
+                <li>
+                  <strong>Price changes:</strong> We will email you before a
+                  price change applies to your subscription, so you can cancel
+                  first.
+                </li>
+              </ul>
+              <p className="mt-4">
+                Payments are processed by Stripe. Purchases are sold through
+                Link, a Stripe company, which may appear on your card statement.
+                For help with a payment, contact us or{" "}
+                <a
+                  href="https://support.link.com/topics/sold-through-link"
+                  className="underline"
+                >
+                  Link support
+                </a>
+                .
+              </p>
+            </section>
+
             {/* User Conduct */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                8. User Conduct
+                9. User Conduct
               </h2>
               <p className="mb-3">You agree not to:</p>
               <ul className="list-disc pl-6 space-y-2">
@@ -180,7 +239,7 @@ export default function TermsOfService() {
             {/* Termination */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                9. Termination
+                10. Termination
               </h2>
               <p className="mb-3">
                 AppTracker reserves the right to terminate or suspend your
@@ -197,7 +256,7 @@ export default function TermsOfService() {
             {/* Data Loss */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                10. Data Loss and Backup
+                11. Data Loss and Backup
               </h2>
               <p className="mb-3">
                 While we strive to maintain the integrity of your data,
@@ -218,7 +277,7 @@ export default function TermsOfService() {
             {/* Third-Party Links */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                11. Third-Party Links
+                12. Third-Party Links
               </h2>
               <p className="mb-3">
                 AppTracker may contain links to third-party websites. We are not
@@ -231,7 +290,7 @@ export default function TermsOfService() {
             {/* OAuth2 and Third-Party Services */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                12. OAuth2 and Third-Party Authentication
+                13. OAuth2 and Third-Party Authentication
               </h2>
               <p className="mb-3">
                 AppTracker allows you to authenticate using Google and GitHub
@@ -257,11 +316,11 @@ export default function TermsOfService() {
             {/* Changes to Terms */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                13. Changes to Terms of Service
+                14. Changes to Terms of Service
               </h2>
               <p className="mb-3">
                 AppTracker may revise these Terms of Service at any time without
-                notice. We will update the "Last updated" date above. By
+                notice, except for price changes, which Section 8 covers. We will update the "Last updated" date above. By
                 continuing to use the Service after any such revision, you agree
                 to be bound by the revised terms.
               </p>
@@ -274,7 +333,7 @@ export default function TermsOfService() {
             {/* Governing Law */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                14. Governing Law
+                15. Governing Law
               </h2>
               <p>
                 These Terms of Service and any separate agreements we provide
@@ -287,7 +346,7 @@ export default function TermsOfService() {
             {/* Contact Us */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                15. Contact Us
+                16. Contact Us
               </h2>
               <p className="mb-3">
                 If you have questions about these Terms of Service, please
@@ -295,7 +354,10 @@ export default function TermsOfService() {
               </p>
               <div className="bg-gray-50 p-4 rounded-lg">
                 <p className="mb-2">
-                  <strong>Email:</strong> support@apptracker.com
+                  <strong>Email:</strong> The address in Section 11 of our{" "}
+                  <Link to="/privacy-policy" className="underline">
+                    Privacy Policy
+                  </Link>
                 </p>
                 <p>
                   <strong>Response Time:</strong> We will respond to your
@@ -307,7 +369,7 @@ export default function TermsOfService() {
             {/* Entire Agreement */}
             <section>
               <h2 className="text-2xl font-bold text-gray-900 mb-4">
-                16. Entire Agreement
+                17. Entire Agreement
               </h2>
               <p>
                 These Terms of Service, together with our Privacy Policy,
