@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
+import { pathAfterLogin } from "../proIntent";
 import Nav from "../components/Nav";
 
 export default function Login() {
@@ -60,7 +61,7 @@ export default function Login() {
 
     try {
       await login(email, password);
-      navigate("/dashboard");
+      navigate(pathAfterLogin());
     } catch (err: any) {
       const status = err.response?.status;
       const errorMessage =

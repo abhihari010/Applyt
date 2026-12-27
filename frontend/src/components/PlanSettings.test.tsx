@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -104,4 +104,21 @@ it("stops checking and says so when the payment takes over a minute to arrive", 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("opens checkout once for someone who chose Pro before logging in", async () => {
+  get.mockResolvedValue({ data: free } as never);
+  vi.mocked(billingApi.checkout).mockResolvedValue({ data: { url: "https://checkout.test" } } as never);
+  renderPlan("/settings?tab=plan&checkout=start");
+
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.test"));
+  expect(billingApi.checkout).toHaveBeenCalledTimes(1);
+});
+
+it("doesn't open checkout for someone already on Pro", async () => {
+  get.mockResolvedValue({ data: pro } as never);
+  renderPlan("/settings?tab=plan&checkout=start");
+
+  expect(await screen.findByText("Pro plan")).toBeInTheDocument();
+  expect(billingApi.checkout).not.toHaveBeenCalled();
 });

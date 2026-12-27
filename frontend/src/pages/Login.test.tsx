@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "../AuthContext";
+import { proIntent } from "../proIntent";
 import { authValue } from "../test/authValue";
 import Login from "./Login";
 
@@ -15,6 +16,7 @@ function renderLogin(login = vi.fn()) {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/dashboard" element={<p>Dashboard</p>} />
+          <Route path="/settings" element={<p>Settings</p>} />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>,
@@ -28,6 +30,8 @@ async function fillIn(email: string, password: string) {
 }
 
 describe("Login", () => {
+  beforeEach(() => localStorage.clear());
+
   it("requires an email and password before calling the API", () => {
     const { login, form } = renderLogin();
     fireEvent.submit(form);
@@ -50,6 +54,17 @@ describe("Login", () => {
     fireEvent.submit(form);
     expect(await screen.findByText("Dashboard")).toBeInTheDocument();
     expect(login).toHaveBeenCalledWith("test@example.com", "secret");
+  });
+
+  it("goes to checkout after choosing Pro, even if the first password was wrong", async () => {
+    proIntent.save();
+    const login = vi.fn().mockRejectedValueOnce({ response: { status: 401, data: {} } }).mockResolvedValue(undefined);
+    const { form } = renderLogin(login);
+    await fillIn("test@example.com", "secret");
+    fireEvent.submit(form);
+    await screen.findByText("Invalid credentials. Please try again.");
+    fireEvent.submit(form);
+    expect(await screen.findByText("Settings")).toBeInTheDocument();
   });
 
   it("shows the server's error and stays on the page", async () => {
