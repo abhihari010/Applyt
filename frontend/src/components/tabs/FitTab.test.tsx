@@ -15,7 +15,7 @@ vi.mock("../../hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-1" }
 
 const result = {
   summary: "A good fit.",
-  matches: [{ requirement: "Java", evidence: ["Built APIs in Java", "Taught Java"] }],
+  matches: [{ requirement: "Java", reason: "You built APIs in Java.", evidence: ["Built APIs in Java", "Taught Java"] }],
   unconfirmed: [{ requirement: "Kubernetes", reason: "This shows Docker, not Kubernetes." }],
   gaps: ["Kafka"],
   optionalGaps: ["Go"],
@@ -67,7 +67,10 @@ it("shows the match", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Check my fit" }));
 
-  expect(await screen.findByText("Built APIs in Java")).toBeInTheDocument();
+  expect(await screen.findByText("You built APIs in Java.")).toBeInTheDocument();
+  expect(screen.getByText("Built APIs in Java")).not.toBeVisible();
+  await userEvent.click(screen.getByText("Show 2 lines from your resume"));
+  expect(screen.getByText("Built APIs in Java")).toBeVisible();
   expect(screen.getByText("Kafka")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Couldn't confirm" })).toBeInTheDocument();
   expect(screen.getByText("Taught Java")).toBeInTheDocument();

@@ -124,11 +124,17 @@ function Result({ fit }: { fit: Fit }) {
         {(match) => (
           <>
             <span className="font-semibold">{match.requirement}</span>
-            {match.evidence.map((quote) => (
-              <q key={quote} className="block text-neutral-700">
-                {quote}
-              </q>
-            ))}
+            <span className="block text-neutral-700">{match.reason}</span>
+            <details className="mt-1 text-neutral-600">
+              <summary className="w-fit cursor-pointer font-medium text-neutral-700 hover:text-neutral-950">
+                Show {match.evidence.length === 1 ? "1 line" : `${match.evidence.length} lines`} from your resume
+              </summary>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {match.evidence.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
           </>
         )}
       </Section>
