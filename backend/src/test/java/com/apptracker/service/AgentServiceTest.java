@@ -260,6 +260,7 @@ public class AgentServiceTest {
                 UUID userId = UUID.randomUUID();
                 List<OpenJob> jobs = fakeJobs(25);
                 OpenJob job = new OpenJob();
+                job.setType(OpenJob.Type.NEW_GRAD);
                 job.setCompany("Stripe");
                 job.setRole("Software Engineer");
                 job.setLocation("San Francisco");
@@ -268,7 +269,7 @@ public class AgentServiceTest {
                 // Lowercase on purpose: the tool must match regardless of case.
                 when(gemini.chat(any(ChatRequest.class))).thenReturn(
                                 fakeToolRequest("browseOpenJobs",
-                                                "{\"company\": \"stripe\", \"role\": \"software engineer\"}"),
+                                                "{\"company\": \"stripe\", \"role\": \"software engineer\", \"type\": \"NEW_GRAD\"}"),
                                 fakeChatResult("Here are the open jobs."));
 
                 when(scheduledTaskService.getCachedOpenJobs()).thenReturn(jobs);
@@ -280,6 +281,24 @@ public class AgentServiceTest {
                 assertEquals(1, result.get("jobs").size());
                 assertEquals(1, result.get("total").asInt());
                 assertEquals("Stripe", result.get("jobs").get(0).get("company").asText());
+        }
+
+        @Test
+        void testBrowseOpenJobsByType() throws JsonProcessingException {
+                List<OpenJob> jobs = fakeJobs(2);
+                jobs.get(0).setType(OpenJob.Type.INTERNSHIP);
+                jobs.get(1).setType(OpenJob.Type.NEW_GRAD);
+                when(gemini.chat(any(ChatRequest.class))).thenReturn(
+                                fakeToolRequest("browseOpenJobs", "{\"type\": \"new_grad\"}"),
+                                fakeChatResult("Here is one."));
+                when(scheduledTaskService.getCachedOpenJobs()).thenReturn(jobs);
+
+                agentService.chat(UUID.randomUUID(), "Any new grad jobs?", ZoneOffset.UTC, UUID.randomUUID());
+
+                JsonNode result = new ObjectMapper().readTree(toolResultSentToModel().text());
+                assertEquals(1, result.get("total").asInt());
+                assertEquals("Company 1", result.get("jobs").get(0).get("company").asText());
+                assertEquals("NEW_GRAD", result.get("jobs").get(0).get("type").asText());
         }
 
         // Step 5: write tools propose, and only confirm changes anything.

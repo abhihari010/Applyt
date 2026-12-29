@@ -103,12 +103,23 @@ public class AgentTools {
 
     @Tool(name = "browseOpenJobs", description = "Returns a list of open jobs the user could apply to."
             + " These are public postings, not the jobs the user is already tracking."
-            + " Use this for questions about available jobs. You can optionally filter by company or role."
+            + " Use this for questions about available jobs. They are internships and new grad (full-time, early career) jobs, newest first."
+            + " You can optionally filter by type, company or role."
             + " Returns at most 20 jobs, total is the full count.")
     public Map<String, Object> browseOpenJobs(
             @P(value = "Only return jobs where the company contains this text", required = false) String company,
-            @P(value = "Only return jobs where the role contains this text", required = false) String role) {
+            @P(value = "Only return jobs where the role contains this text", required = false) String role,
+            @P(value = "Only return this type of job: INTERNSHIP or NEW_GRAD", required = false) String type) {
         List<OpenJob> jobs = scheduledTaskService.getCachedOpenJobs();
+        if (type != null && !type.isBlank()) {
+            OpenJob.Type wanted;
+            try {
+                wanted = OpenJob.Type.valueOf(type.trim().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("Invalid type: " + type);
+            }
+            jobs = jobs.stream().filter(job -> job.getType() == wanted).toList();
+        }
         if (company != null && !company.isEmpty()) {
             jobs = jobs.stream().filter(job -> job.getCompany().toLowerCase().contains(company.toLowerCase())).toList();
         }

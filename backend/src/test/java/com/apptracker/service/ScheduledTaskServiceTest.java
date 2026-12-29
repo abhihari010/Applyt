@@ -6,21 +6,21 @@ import com.apptracker.model.ApplicationEntity.Status;
 import com.apptracker.model.User;
 import com.apptracker.repository.ApplicationRepository;
 import com.apptracker.repository.UserRepository;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.OffsetDateTime;
-import java.time.format.TextStyle;
 import java.util.List;
-import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -105,89 +105,60 @@ class ScheduledTaskServiceTest {
         assertThat(service.getCachedOpenJobs()).isEmpty();
     }
 
-    private List<OpenJob> parse(String markdown) {
-        return ReflectionTestUtils.invokeMethod(service, "parseMarkdownTable", markdown);
-    }
-
-    private static String row(String company, String role, String location, String link, String date) {
-        return String.format("| %s | %s | %s | %s | %s |", company, role, location, link, date);
-    }
-
-    @Test
-    void parsesAnHtmlLinkRow() {
-        List<OpenJob> jobs = parse(row("<strong>Acme</strong>", "SWE Intern", "NYC<br>Remote",
-                "<a href=\"https://acme.test/apply\">Apply</a>", "Jan 5"));
-
-        assertThat(jobs).hasSize(1);
-        OpenJob job = jobs.get(0);
-        assertThat(job.getCompany()).isEqualTo("Acme");
-        assertThat(job.getRole()).isEqualTo("SWE Intern");
-        assertThat(job.getLocation()).isEqualTo("NYC, Remote");
-        assertThat(job.getJobUrl()).isEqualTo("https://acme.test/apply");
-        assertThat(job.getDatePosted().getMonthValue()).isEqualTo(1);
-        assertThat(job.getDatePosted().getDayOfMonth()).isEqualTo(5);
+    private static String listing(String company, String url, long posted) {
+        return """
+                {"company_name": "%s", "title": "Engineer", "url": "%s", "locations": ["Allen, TX", "Springfield, MO"],
+                 "date_posted": %d, "active": true, "is_visible": true, "season": "Summer"}"""
+                .formatted(company, url, posted);
     }
 
     @Test
-    void parsesAMarkdownLinkRow() {
-        assertThat(parse(row("Acme", "SWE Intern", "NYC", "[Apply](https://acme.test/apply)", "Jan 5")).get(0).getJobUrl())
-                .isEqualTo("https://acme.test/apply");
-    }
+    void readsAPosting() throws Exception {
+        List<OpenJob> jobs = ScheduledTaskService.parseJobs(
+                "[" + listing("Acme", "https://acme.test", 1798571252) + "]", OpenJob.Type.NEW_GRAD);
 
-    @Test
-    void skipsHeaderSeparatorAndNonTableLines() {
-        String markdown = """
-                # Summer Internships
-                | Company | Role | Location | Application | Date |
-                | --- | --- | --- | --- | --- |
-                Some prose.
-                """;
-        assertThat(parse(markdown)).isEmpty();
+        assertThat(jobs).singleElement().satisfies(job -> {
+            assertThat(job.getType()).isEqualTo(OpenJob.Type.NEW_GRAD);
+            assertThat(job.getCompany()).isEqualTo("Acme");
+            assertThat(job.getRole()).isEqualTo("Engineer");
+            assertThat(job.getLocation()).isEqualTo("Allen, TX; Springfield, MO");
+            assertThat(job.getJobUrl()).isEqualTo("https://acme.test");
+            assertThat(job.getDatePosted()).isEqualTo("2026-12-29T19:07:32Z");
+        });
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-            "| Acme | SWE Intern | NYC | no link here | Jan 5 |", // no URL
-            "| ↳ | SWE Intern | NYC | <a href=\"https://x.test\">Apply</a> | Jan 5 |", // continuation arrow, no name
-            "| Acme | SWE Intern | **NYC** | <a href=\"https://x.test\">Apply</a> | Jan 5 |", // markdown artifact
-            "| Acme | SWE Intern | 6 locations | <a href=\"https://x.test\">Apply</a> | Jan 5 |", // collapsed count
-            "| Acme | SWE Intern | NYC |" // too few cells
+    @CsvSource(delimiter = '|', value = {
+            "\"active\": true | \"active\": false",
+            "\"is_visible\": true | \"is_visible\": false",
+            "\"Acme\" | \" \"",
+            "\"Engineer\" | null",
+            "https://acme.test | javascript:alert(1)"
     })
-    void dropsRowsWithoutUsableData(String line) {
-        assertThat(parse(line)).isEmpty();
+    void dropsPostingsThatAreClosedOrUnusable(String from, String to) throws Exception {
+        String good = "[" + listing("Acme", "https://acme.test", 1) + "]";
+        assertThat(good).contains(from);
+        assertThat(ScheduledTaskService.parseJobs(good.replace(from, to), OpenJob.Type.INTERNSHIP)).isEmpty();
     }
 
     @Test
-    void unparseableDateStillKeepsTheJob() {
-        List<OpenJob> jobs = parse(row("Acme", "SWE Intern", "NYC", "<a href=\"https://x.test\">Apply</a>", "Soon"));
-        assertThat(jobs).hasSize(1);
-        assertThat(jobs.get(0).getDatePosted()).isNull();
-    }
+    void mergesBothListsNewestFirstAndKeepsTheLastGoodCopyOfEach() {
+        ScheduledTaskService service = spy(this.service);
+        doReturn("[" + listing("Old intern", "https://a.test", 100) + "," + listing("New intern", "https://b.test", 300) + "]")
+                .when(service).fetch(contains("Internships"));
+        doReturn("[" + listing("Grad", "https://c.test", 200) + "]").when(service).fetch(contains("New-Grad"));
+        service.refreshOpenJobsCache();
+        assertThat(service.getCachedOpenJobs()).extracting(OpenJob::getCompany)
+                .containsExactly("New intern", "Grad", "Old intern");
 
-    private static String monthName(int month) {
-        return java.time.Month.of(month).getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
-    }
+        doThrow(new RuntimeException("GitHub is down")).when(service).fetch(contains("Internships"));
+        doReturn("[" + listing("Newer grad", "https://d.test", 400) + "]").when(service).fetch(contains("New-Grad"));
+        service.refreshOpenJobsCache();
+        assertThat(service.getCachedOpenJobs()).extracting(OpenJob::getCompany)
+                .containsExactly("Newer grad", "New intern", "Old intern");
 
-    @Test
-    void dateInTheCurrentMonthIsThisYear() {
-        OffsetDateTime now = OffsetDateTime.now();
-        List<OpenJob> jobs = parse(row("Acme", "SWE Intern", "NYC", "<a href=\"https://x.test\">Apply</a>",
-                monthName(now.getMonthValue()) + " 1"));
-        assertThat(jobs.get(0).getDatePosted().getYear()).isEqualTo(now.getYear());
-    }
-
-    @Test
-    void dateInALaterMonthIsLastYear() {
-        OffsetDateTime now = OffsetDateTime.now();
-        Assumptions.assumeTrue(now.getMonthValue() < 12, "No later month exists in December");
-        List<OpenJob> jobs = parse(row("Acme", "SWE Intern", "NYC", "<a href=\"https://x.test\">Apply</a>",
-                monthName(now.getMonthValue() + 1) + " 1"));
-        assertThat(jobs.get(0).getDatePosted().getYear()).isEqualTo(now.getYear() - 1);
-    }
-
-    @Test
-    void keepsPostingsWhoseTextContainsCompanyOrRole() {
-        assertThat(parse(row("Ford Motor Company", "SWE Intern", "Detroit",
-                "<a href=\"https://ford.test\">Apply</a>", "Jan 5"))).hasSize(1);
+        doReturn("[]").when(service).fetch(contains("New-Grad"));
+        service.refreshOpenJobsCache();
+        assertThat(service.getCachedOpenJobs()).hasSize(3);
     }
 }

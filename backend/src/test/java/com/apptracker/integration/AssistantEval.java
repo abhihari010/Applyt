@@ -87,7 +87,9 @@ class AssistantEval extends IntegrationTestBase {
         northwind = application("Northwind Labs", "Frontend Engineer", Status.APPLIED, Priority.MEDIUM);
         acme = application("Acme Robotics", "Machine Learning Engineer", Status.INTERVIEW, Priority.HIGH);
         when(scheduledTasks.getCachedOpenJobs()).thenReturn(List.of(
-                openJob("Globex", "Backend Engineer"), openJob("Initech", "Product Designer")));
+                openJob("Globex", "Backend Engineer", OpenJob.Type.NEW_GRAD),
+                openJob("Initech", "Product Designer", OpenJob.Type.NEW_GRAD),
+                openJob("Hooli", "Backend Engineer Intern", OpenJob.Type.INTERNSHIP)));
     }
 
     /** The app's own model settings, noting which tools the model asks for. */
@@ -129,8 +131,9 @@ class AssistantEval extends IntegrationTestBase {
         return applications.save(app);
     }
 
-    private static OpenJob openJob(String company, String role) {
+    private static OpenJob openJob(String company, String role, OpenJob.Type type) {
         OpenJob job = new OpenJob();
+        job.setType(type);
         job.setCompany(company);
         job.setRole(role);
         job.setLocation("Remote");
@@ -178,6 +181,14 @@ class AssistantEval extends IntegrationTestBase {
 
         assertThat(toolsCalled).contains("browseOpenJobs");
         assertThat(reply.response()).contains("Globex").doesNotContain("Stripe");
+    }
+
+    @Test
+    void tellsNewGradJobsFromInternships() {
+        AgentService.Reply reply = ask("Find me new grad backend jobs, no internships");
+
+        assertThat(toolsCalled).contains("browseOpenJobs");
+        assertThat(reply.response()).contains("Globex").doesNotContain("Hooli");
     }
 
     @Test

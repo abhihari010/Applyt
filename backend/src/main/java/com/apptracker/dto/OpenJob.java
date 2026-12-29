@@ -3,6 +3,11 @@ package com.apptracker.dto;
 import java.time.OffsetDateTime;
 
 public class OpenJob {
+    public enum Type {
+        INTERNSHIP, NEW_GRAD
+    }
+
+    private Type type;
     private String role;
     private String company;
     private String jobUrl;
@@ -10,6 +15,14 @@ public class OpenJob {
     private OffsetDateTime datePosted;
 
     // Getters and Setters
+    public Type getType() {
+        return type;
+    }
+
+    public void setType(Type type) {
+        this.type = type;
+    }
+
     public String getRole() {
         return role;
     }

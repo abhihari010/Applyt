@@ -105,7 +105,9 @@ export interface Application {
   updatedAt: string;
 }
 
+export type OpenJobType = "INTERNSHIP" | "NEW_GRAD";
 export interface OpenJob {
+  type: OpenJobType;
   company: string;
   role: string;
   location: string;
@@ -333,10 +335,16 @@ export const analyticsApi = {
 
 // Jobs API
 export const jobsApi = {
-  getOpenInternships: (page: number = 0, size: number = 20) =>
-    api.get("/jobs/open-internships", {
-      params: { page, size },
-    }),
+  getOpenJobs: (params: {
+    page: number;
+    size: number;
+    type?: OpenJobType;
+    search?: string;
+  }) =>
+    api.get<{ content: OpenJob[]; totalElements: number; totalPages: number }>(
+      "/jobs/open-internships",
+      { params },
+    ),
 };
 
 export interface PendingAction {
