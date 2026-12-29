@@ -468,6 +468,8 @@ class ImportServiceTest {
         String text = "ACME  Robotics is hiring a Data Analyst in Austin, Texas.";
         assertThat(JobTextReader.checked(new Facts("Acme Robotics", "Data Analyst", "Austin, TX; Paris"), text))
                 .isEqualTo(new Facts("Acme Robotics", "Data Analyst", "Austin, TX"));
+        assertThat(JobTextReader.checked(new Facts("Acme Robotics", "", "Austin, TX \nAbout the job"), text).location())
+                .isEqualTo("Austin, TX");
         assertThat(JobTextReader.checked(new Facts("Globex", null, " "), text)).isEqualTo(Facts.NONE);
     }
 }

@@ -4,8 +4,10 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,7 +43,13 @@ public class JobTextReader {
         }
         String sent = text.length() > MAX_SENT ? text.substring(0, MAX_SENT) : text;
         try {
-            return checked(reader.read(sent), sent);
+            Facts facts = reader.read(sent);
+            // Rarely, Gemini keeps copying the text past the end of an answer, and leaves another one out.
+            if (facts != null && Stream.of(facts.company(), facts.role(), facts.location())
+                    .anyMatch(answer -> !firstLine(answer).equals(Objects.toString(answer, "").strip()))) {
+                facts = reader.read(sent);
+            }
+            return checked(facts, sent);
         } catch (RuntimeException e) {
             // Only the type: the message can quote what the user pasted.
             logger.warn("Reading a job failed: {}", e.getClass().getSimpleName());
@@ -70,18 +78,23 @@ public class JobTextReader {
             return Facts.NONE;
         }
         String source = letters(text);
-        String places = facts.location() == null ? "" : Arrays.stream(facts.location().split(";")).map(String::trim)
+        String company = firstLine(facts.company());
+        String role = firstLine(facts.role());
+        String places = Arrays.stream(firstLine(facts.location()).split(";")).map(String::trim)
                 // The text may say "Texas" where the answer says "TX", so check the city.
                 .filter(place -> isIn(source, place.split(",")[0])).distinct().collect(Collectors.joining("; "));
-        return new Facts(isIn(source, facts.company()) ? facts.company().trim() : "",
-                isIn(source, facts.role()) ? facts.role().trim() : "",
+        return new Facts(isIn(source, company) ? company : "", isIn(source, role) ? role : "",
                 places.length() > MAX_FACT ? places.substring(0, places.lastIndexOf(';', MAX_FACT) + 1)
                         .replaceFirst(";$", "") : places);
     }
 
     private static boolean isIn(String source, String answer) {
-        return answer != null && answer.length() <= MAX_FACT && !letters(answer).isEmpty()
+        return answer.length() <= MAX_FACT && !letters(answer).isEmpty()
                 && source.contains(letters(answer));
+    }
+
+    private static String firstLine(String answer) {
+        return answer == null ? "" : answer.strip().lines().findFirst().orElse("").strip();
     }
 
     private static String letters(String text) {

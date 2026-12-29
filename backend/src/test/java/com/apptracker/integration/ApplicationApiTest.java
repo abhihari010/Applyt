@@ -432,6 +432,9 @@ class ApplicationApiTest extends IntegrationTestBase {
         var reader = new com.apptracker.service.JobTextReader(jdbc, model, 2);
         String text = "Engineer at Acme in Austin";
         assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
+        // An answer that runs on is asked for once more.
+        org.mockito.Mockito.when(model.read(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new Facts("Acme", "", "Austin\nAbout the job"), facts);
         assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
         assertThat(reader.read(user.getId(), text)).isEqualTo(Facts.NONE);
         assertThat(reader.read(verifiedUser().getId(), text)).isEqualTo(facts); // Counted per user
