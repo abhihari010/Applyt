@@ -467,7 +467,7 @@ class ApplicationApiTest extends IntegrationTestBase {
 
     @Test
     void importPreviewsThenSavesOnceWithNotes() throws Exception {
-        String csv = "Employer,Title,Salary\nAcme,Engineer,$120k\n";
+        String csv = "Employer,Title,Salary,Recruiter\nAcme,Engineer,$120k,Sam\n";
         mvc.perform(as(user, multipart("/api/applications/import/preview")
                 .file(new MockMultipartFile("file", "apps.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)))))
                 .andExpect(status().isOk())
@@ -481,8 +481,11 @@ class ApplicationApiTest extends IntegrationTestBase {
         uploadCsv("apps.csv", csv).andExpect(status().isOk())
                 .andExpect(jsonPath("$.successCount").value(0))
                 .andExpect(jsonPath("$.skippedCount").value(1));
-        list("").andExpect(jsonPath("$.totalElements").value(1));
-        assertThat(notes.findAll()).extracting(com.apptracker.model.Note::getContent).contains("Salary: $120k");
+        String page = list("").andExpect(jsonPath("$.totalElements").value(1)).andReturn().getResponse().getContentAsString();
+        String app = "/api/apps/" + json.readTree(page).at("/content/0/id").asText();
+        mvc.perform(as(user, get(app + "/notes")))
+                .andExpect(jsonPath("$[*].content", org.hamcrest.Matchers.contains("Salary: $120k", "Recruiter: Sam")));
+        mvc.perform(as(user, get(app + "/activity"))).andExpect(jsonPath("$[?(@.message == '2 notes added')]").exists());
     }
 
     @Test

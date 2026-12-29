@@ -2,7 +2,6 @@ package com.apptracker.service;
 
 import com.apptracker.dto.ApplicationDTO;
 import com.apptracker.dto.CreateApplicationRequest;
-import com.apptracker.dto.CreateNoteRequest;
 import com.apptracker.dto.CsvImportResult;
 import com.apptracker.dto.ImportPreview;
 import com.apptracker.dto.ImportPreview.Column;
@@ -41,7 +40,7 @@ import java.util.stream.IntStream;
 
 /**
  * Imports a CSV or Excel file of applications. Nothing in the file is dropped quietly: whatever doesn't fit one of
- * the app's fields goes in the application's note, and a row that can't be saved is reported.
+ * the app's fields becomes a note on the application, and a row that can't be saved is reported.
  */
 @Service
 public class CsvImportService {
@@ -230,7 +229,7 @@ public class CsvImportService {
     private void importRow(UUID userId, List<String> headers, List<Field> fields, Row row, boolean dayFirst,
             Set<String> existing, CsvImportResult result) {
         Map<Field, String> values = new EnumMap<>(Field.class);
-        List<String> note = new ArrayList<>();
+        List<String> notes = new ArrayList<>();
         for (int i = 0; i < fields.size(); i++) {
             String value = row.cell(i);
             Field field = fields.get(i);
@@ -240,7 +239,7 @@ public class CsvImportService {
             if (field == Field.LOCATION && values.containsKey(field)) { // City and state in their own columns
                 values.merge(field, value, (city, state) -> city + ", " + state);
             } else if (field == Field.NOTE || values.putIfAbsent(field, value) != null) {
-                note.add(plain(headers.get(i)).matches("notes?|comments?") ? value : headers.get(i) + ": " + value);
+                notes.add(plain(headers.get(i)).matches("notes?|comments?") ? value : headers.get(i) + ": " + value);
             }
         }
 
@@ -266,12 +265,12 @@ public class CsvImportService {
         String link = values.get(Field.JOB_URL);
         request.setJobUrl(parseLink(link));
         if (link != null && !link.equals(request.getJobUrl()) && !("https://" + link).equals(request.getJobUrl())) {
-            note.add("Link: " + link);
+            notes.add("Link: " + link);
         }
         if (request.getJobUrl() == null) {
             request.setJobUrl(row.link());
             if (link != null && row.link() == null) {
-                warnings.add("\"" + link + "\" isn't a web address, so we put it in the note");
+                warnings.add("\"" + link + "\" isn't a web address, so we kept it as a note");
             }
         }
 
@@ -279,8 +278,8 @@ public class CsvImportService {
         if (date != null) {
             request.setDateApplied(parseDate(date, dayFirst));
             if (request.getDateApplied() == null) {
-                note.add("Date applied: " + date);
-                warnings.add("We couldn't read the date \"" + date + "\", so we put it in the note");
+                notes.add("Date applied: " + date);
+                warnings.add("We couldn't read the date \"" + date + "\", so we kept it as a note");
             }
         }
 
@@ -289,18 +288,18 @@ public class CsvImportService {
         request.setStatus(STATUSES.entrySet().stream().filter(entry -> entry.getValue().matcher(statusWords).find())
                 .map(entry -> entry.getKey().name()).findFirst().orElse("APPLIED"));
         if (!isSameWord(statusWords, request.getStatus())) {
-            note.add("Status: " + status);
+            notes.add("Status: " + status);
         }
 
         String priority = values.getOrDefault(Field.PRIORITY, "medium");
         request.setPriority(parsePriority(priority));
         if (!isSameWord(plain(priority), request.getPriority()) && !priority.matches("(?i)[lmh123]|med")) {
-            note.add("Priority: " + priority);
+            notes.add("Priority: " + priority);
         }
 
         String description = values.get(Field.JOB_DESCRIPTION);
         if (description != null && description.length() > MAX_DESCRIPTION) {
-            note.add("Rest of the job description: " + description.substring(MAX_DESCRIPTION));
+            notes.add("Rest of the job description: " + description.substring(MAX_DESCRIPTION));
             description = description.substring(0, MAX_DESCRIPTION);
         }
         request.setJobDescription(description);
@@ -312,10 +311,8 @@ public class CsvImportService {
         // Both or neither, so a row that's reported as failed really wasn't saved.
         ApplicationDTO saved = transaction.execute(status_ -> {
             ApplicationDTO app = applicationService.createApplication(userId, request);
-            if (!note.isEmpty()) {
-                CreateNoteRequest noteRequest = new CreateNoteRequest();
-                noteRequest.setContent(String.join("\n", note));
-                noteService.createNote(userId, app.getId(), noteRequest);
+            if (!notes.isEmpty()) {
+                noteService.createNotes(userId, app.getId(), notes);
             }
             return app;
         });

@@ -2,7 +2,6 @@ package com.apptracker.service;
 
 import com.apptracker.dto.ApplicationDTO;
 import com.apptracker.dto.CreateApplicationRequest;
-import com.apptracker.dto.CreateNoteRequest;
 import com.apptracker.dto.CsvImportResult;
 import com.apptracker.dto.ImportError;
 import com.apptracker.dto.ImportPreview;
@@ -69,11 +68,12 @@ class CsvImportServiceTest {
         return new MockMultipartFile("file", "apps.csv", "text/csv", content);
     }
 
-    /** The note saved with the only imported row. */
-    private String note() {
-        ArgumentCaptor<CreateNoteRequest> captor = ArgumentCaptor.forClass(CreateNoteRequest.class);
-        verify(notes).createNote(eq(userId), any(), captor.capture());
-        return captor.getValue().getContent();
+    /** The notes saved with the only imported row. */
+    @SuppressWarnings("unchecked")
+    private List<String> savedNotes() {
+        ArgumentCaptor<List<String>> captor = ArgumentCaptor.forClass(List.class);
+        verify(notes).createNotes(eq(userId), any(), captor.capture());
+        return captor.getValue();
     }
 
     /** Imports a single row and returns the request handed to ApplicationService. */
@@ -108,7 +108,7 @@ class CsvImportServiceTest {
         assertThat(request.getPriority()).isEqualTo("MEDIUM");
         assertThat(request.getLocation()).isNull();
         assertThat(request.getDateApplied()).isNull(); // Not today: we don't know
-        verify(notes, never()).createNote(any(), any(), any());
+        verify(notes, never()).createNotes(any(), any(), any());
     }
 
     @ParameterizedTest
@@ -157,7 +157,7 @@ class CsvImportServiceTest {
         CsvImportResult result = importCsv("company,role,date\nAcme,Engineer," + date + "\n");
         assertThat(result.getSuccessCount()).isEqualTo(1);
         assertThat(result.getWarnings()).hasSize(1);
-        assertThat(note()).isEqualTo("Date applied: " + date);
+        assertThat(savedNotes()).containsExactly("Date applied: " + date);
     }
 
     @Test
@@ -280,7 +280,7 @@ class CsvImportServiceTest {
         ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
         verify(applicationService).createApplication(any(), captor.capture());
         assertThat(captor.getValue().getJobUrl()).isNull();
-        assertThat(note()).isEqualTo("Link: " + url);
+        assertThat(savedNotes()).containsExactly("Link: " + url);
     }
 
     @Test
@@ -297,7 +297,7 @@ class CsvImportServiceTest {
                 """);
         assertThat(request.getStatus()).isEqualTo("INTERVIEW");
         assertThat(request.getJobDescription()).isEqualTo("Build APIs");
-        assertThat(note()).isEqualTo("Salary: $120k\nRecruiter: Sam Lee\nCall back, Friday\nStatus: Phone Screen");
+        assertThat(savedNotes()).containsExactly("Salary: $120k", "Recruiter: Sam Lee", "Call back, Friday", "Status: Phone Screen");
     }
 
     @Test
@@ -352,7 +352,7 @@ class CsvImportServiceTest {
         ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
         verify(applicationService).createApplication(any(), captor.capture());
         assertThat(captor.getValue().getLocation()).isEqualTo("Austin, TX");
-        verify(notes, never()).createNote(any(), any(), any());
+        verify(notes, never()).createNotes(any(), any(), any());
     }
 
     @Test
@@ -421,7 +421,7 @@ class CsvImportServiceTest {
         verify(applicationService).createApplication(any(), captor.capture());
         assertThat(captor.getValue().getDateApplied()).isEqualTo("2024-03-05T00:00:00Z");
         assertThat(captor.getValue().getJobUrl()).isEqualTo("https://acme.test/jobs/1");
-        assertThat(note()).isEqualTo("Referral: Yes\nPay: 42.5\nFollow up: 2024-03-06");
+        assertThat(savedNotes()).containsExactly("Referral: Yes", "Pay: 42.5", "Follow up: 2024-03-06");
     }
 
     @Test

@@ -39,7 +39,7 @@ const fields = [
   ["PRIORITY", "Priority"],
   ["JOB_URL", "Job link"],
   ["JOB_DESCRIPTION", "Job description"],
-  ["NOTE", "Keep in the note"],
+  ["NOTE", "Keep as a note"],
   ["SKIP", "Don't import"],
 ];
 
@@ -199,7 +199,7 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
             </li>
             <li>
               Columns we don't have a place for, like salary or recruiter, are
-              kept in each application's note.
+              kept as notes on each application.
             </li>
             <li>
               Applications you already have are skipped, so you can upload the
