@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Upload,
-  Download,
   FileText,
   AlertCircle,
   CheckCircle,
@@ -12,7 +11,14 @@ import {
 import api from "../api";
 import { AppShell, PageHeader } from "../components/AppShell";
 
-type RowMessage = { rowNumber: number; message: string };
+type RowMessage = {
+  rowNumber: number;
+  message: string;
+  /** Only the company or role is missing, so it can be typed in. */
+  fixable?: boolean;
+  company?: string | null;
+  role?: string | null;
+};
 
 interface ImportResult {
   successCount: number;
@@ -43,7 +49,7 @@ const fields = [
   ["SKIP", "Don't import"],
 ];
 
-const rows = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
+const rowCount = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
 
 const RowMessages = ({
   title,
@@ -70,6 +76,88 @@ const RowMessages = ({
     </div>
   </div>
 );
+
+type Fixes = Record<number, { company?: string; role?: string }>;
+
+const FixRows = ({
+  rows,
+  busy,
+  onSave,
+}: {
+  rows: RowMessage[];
+  busy: boolean;
+  onSave: (fixes: Fixes) => void;
+}) => {
+  const [fixes, setFixes] = useState<Fixes>({});
+  const ready = rows.filter((row) =>
+    (["company", "role"] as const).every(
+      (field) => row[field] || fixes[row.rowNumber]?.[field]?.trim(),
+    ),
+  );
+  return (
+    <form
+      className="surface p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(
+          Object.fromEntries(
+            ready.map(({ rowNumber }) => [rowNumber, fixes[rowNumber]]),
+          ),
+        );
+      }}
+    >
+      <h3 className="text-lg font-semibold text-neutral-950">
+        Fill in what's missing ({rows.length})
+      </h3>
+      <p className="mt-1 text-sm text-neutral-600">
+        These rows need a company and a role. Leave out any you don't want.
+      </p>
+      <div className="mt-2 max-h-96 divide-y divide-neutral-200 overflow-y-auto">
+        {rows.map((row) => (
+          <div
+            key={row.rowNumber}
+            className="grid gap-2 px-1 py-3 text-sm sm:grid-cols-[5rem_1fr_1fr] sm:items-center"
+          >
+            <span className="font-semibold">Row {row.rowNumber}</span>
+            {(["company", "role"] as const).map((field) =>
+              row[field] ? (
+                <span key={field} className="break-words">
+                  {row[field]}
+                </span>
+              ) : (
+                <input
+                  key={field}
+                  aria-label={`Row ${row.rowNumber} ${field}`}
+                  placeholder={field === "company" ? "Company" : "Role"}
+                  maxLength={255}
+                  disabled={busy}
+                  value={fixes[row.rowNumber]?.[field] ?? ""}
+                  onChange={(e) =>
+                    setFixes({
+                      ...fixes,
+                      [row.rowNumber]: {
+                        ...fixes[row.rowNumber],
+                        [field]: e.target.value,
+                      },
+                    })
+                  }
+                  className="field"
+                />
+              ),
+            )}
+          </div>
+        ))}
+      </div>
+      <button
+        type="submit"
+        disabled={busy || ready.length === 0}
+        className="btn-primary mt-3 w-full"
+      >
+        {busy ? "Importing..." : `Import ${rowCount(ready.length)}`}
+      </button>
+    </form>
+  );
+};
 
 export default function ImportApplications() {
   const [file, setFile] = useState<File | null>(null);
@@ -131,20 +219,35 @@ export default function ImportApplications() {
     }
   };
 
-  const handleImport = async () => {
+  /** Imports the file, or only the rows in fixes, which are then added to the results on screen. */
+  const handleImport = async (fixes?: Fixes) => {
     if (!file || !preview) return;
     setBusy("importing");
     setError(null);
-    setResult(null);
+    const show = (next: ImportResult) => {
+      if (!fixes || !result) return setResult(next);
+      const errors = result.errors
+        .filter((row) => !(row.rowNumber in fixes))
+        .concat(next.errors);
+      setResult({
+        successCount: result.successCount + next.successCount,
+        skippedCount: result.skippedCount + next.skippedCount,
+        errorCount: errors.length,
+        totalProcessed: result.totalProcessed,
+        errors,
+        warnings: result.warnings.concat(next.warnings),
+      });
+    };
     try {
       const response = await upload("csv", file, {
         sheet: String(preview.sheet),
         fields: mapping.join(","),
+        ...(fixes && { fixes: JSON.stringify(fixes) }),
       });
-      setResult(response.data);
+      show(response.data);
     } catch (err: any) {
       if (err.response?.data?.errors) {
-        setResult(err.response.data);
+        show(err.response.data);
       } else {
         setError(
           err.response?.data?.error ?? "Failed to import. Please try again.",
@@ -157,22 +260,9 @@ export default function ImportApplications() {
     }
   };
 
+  const fixable = result?.errors.filter((row) => row.fixable) ?? [];
+  const otherErrors = result?.errors.filter((row) => !row.fixable) ?? [];
   const missing = ["COMPANY", "ROLE"].filter((field) => !mapping.includes(field));
-
-  const downloadTemplate = () => {
-    const template = `company,role,location,date_applied,status,priority,job_url
-Google,Software Engineer,Mountain View,2024-01-15,APPLIED,HIGH,https://careers.google.com/jobs/123
-Microsoft,Product Manager,Seattle,01/20/2024,INTERVIEW,MEDIUM,https://careers.microsoft.com/us/en/job/456
-Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs/789`;
-
-    const blob = new Blob([template], { type: "text/csv" });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "applications_template.csv";
-    a.click();
-    window.URL.revokeObjectURL(url);
-  };
 
   return (
     <AppShell maxWidth="4xl">
@@ -206,14 +296,6 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
               same file again.
             </li>
           </ul>
-
-          <button
-            onClick={downloadTemplate}
-            className="btn-secondary mt-4"
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Download Template CSV
-          </button>
         </div>
 
         {/* Upload Section */}
@@ -358,13 +440,13 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
                   </p>
                 )}
                 <button
-                  onClick={handleImport}
+                  onClick={() => handleImport()}
                   disabled={busy !== null || missing.length > 0 || preview.rowCount === 0}
                   className="btn-primary w-full"
                 >
                   {busy === "importing"
                     ? "Importing..."
-                    : `Import ${rows(preview.rowCount)}`}
+                    : `Import ${rowCount(preview.rowCount)}`}
                 </button>
               </>
             )}
@@ -430,10 +512,17 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
               )}
             </div>
 
-            {result.errors.length > 0 && (
+            {fixable.length > 0 && (
+              <FixRows
+                rows={fixable}
+                busy={busy !== null}
+                onSave={handleImport}
+              />
+            )}
+            {otherErrors.length > 0 && (
               <RowMessages
                 title="Not imported"
-                messages={result.errors}
+                messages={otherErrors}
                 className="border-red-200 bg-red-50 text-red-900"
               />
             )}
