@@ -498,6 +498,32 @@ class ApplicationApiTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.content.length()").value(0));
     }
 
+    private OpenJob job(OpenJob.Type type, String company, String role, String location) {
+        OpenJob job = new OpenJob();
+        job.setType(type);
+        job.setCompany(company);
+        job.setRole(role);
+        job.setLocation(location);
+        return job;
+    }
+
+    @Test
+    void openJobsFilterByTypeAndSearchWords() throws Exception {
+        when(scheduledTasks.getCachedOpenJobs()).thenReturn(List.of(
+                job(OpenJob.Type.INTERNSHIP, "Acme", "Backend Intern", "Denver, CO"),
+                job(OpenJob.Type.NEW_GRAD, "Acme", "Backend Engineer", "Austin, TX"),
+                job(OpenJob.Type.NEW_GRAD, "Globex", "Data Analyst", "Denver, CO")));
+
+        mvc.perform(get("/api/jobs/open-internships").param("type", "NEW_GRAD").param("search", " denver DATA "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].company").value("Globex"))
+                .andExpect(jsonPath("$.content[0].type").value("NEW_GRAD"));
+        mvc.perform(get("/api/jobs/open-internships").param("search", "acme"))
+                .andExpect(jsonPath("$.totalElements").value(2));
+        mvc.perform(get("/api/jobs/open-internships").param("type", "SENIOR")).andExpect(status().isBadRequest());
+    }
+
     // Analytics end to end
 
     @Test

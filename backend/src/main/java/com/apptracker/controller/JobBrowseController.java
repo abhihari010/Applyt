@@ -12,14 +12,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * REST controller for browsing open job postings
- * Provides endpoints to view available internship opportunities
- * scraped from GitHub repositories
+ * Provides endpoints to view available internships and new grad jobs
+ * from GitHub repositories
  */
 @RestController
 @RequestMapping("/api/jobs")
@@ -32,19 +33,32 @@ public class JobBrowseController {
     }
 
     /**
-     * Get all open internship postings from the cache with pagination
+     * Get open internships and new grad jobs from the cache, newest first, with pagination.
+     * The path says internships because it's older than the new grad list.
      * The cache is automatically refreshed every 12 hours
      * 
+     * @param type INTERNSHIP or NEW_GRAD, or leave out for both
+     * @param search Only jobs with every one of these words in the company, role or location
      * @param page Page number (0-indexed, default: 0)
      * @param size Page size (default: 20)
      * @return Paginated list of job postings
      */
     @GetMapping("/open-internships")
     public ResponseEntity<Page<OpenJob>> getOpenInternships(
+            @RequestParam(required = false) String type,
+            @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
-        List<OpenJob> allJobs = scheduledTaskService.getCachedOpenJobs();
+        OpenJob.Type wanted = type == null ? null : OpenJob.Type.valueOf(type);
+        String[] words = search.toLowerCase().trim().split("\\s+");
+        List<OpenJob> allJobs = scheduledTaskService.getCachedOpenJobs().stream()
+                .filter(job -> wanted == null || job.getType() == wanted)
+                .filter(job -> {
+                    String text = (job.getCompany() + " " + job.getRole() + " " + job.getLocation()).toLowerCase();
+                    return Arrays.stream(words).allMatch(text::contains);
+                })
+                .toList();
 
         // Calculate pagination boundaries
         int start = page * size;
