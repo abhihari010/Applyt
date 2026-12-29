@@ -50,16 +50,12 @@ export default function ImportJobModal({
       });
       const data = res.data;
 
-      // If confidence is too low, show error and allow manual entry
-      if (data.confidence < 30) {
-        setError(
-          "Couldn't auto-import this job posting. Please enter details manually."
-        );
-        setIsLoading(false);
+      if (data.warnings?.includes("Invalid or unsafe URL")) {
+        setError("That doesn't look like a link to a job. Check it and try again.");
         return;
       }
 
-      // Success - pass data back to parent
+      // Even if the page couldn't be read, the form keeps the link and says what's missing.
       onImportSuccess(data);
       onClose();
       setUrl("");
@@ -119,8 +115,8 @@ export default function ImportJobModal({
               autoFocus
             />
             <p className="mt-2 text-sm text-gray-500">
-              Paste a link to a job posting from Greenhouse, Lever, Ashby, or
-              other job boards
+              Paste a link to a job on Greenhouse, Lever, Ashby, Workday, or a
+              company's own site
             </p>
           </div>
 

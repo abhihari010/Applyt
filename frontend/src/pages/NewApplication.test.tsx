@@ -15,10 +15,10 @@ vi.mock("../components/AppShell", () => ({
 
 const post = vi.mocked(apiClient.post);
 
-function renderPage() {
+function renderPage(state?: object) {
   const { container } = render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={["/applications/new"]}>
+      <MemoryRouter initialEntries={[{ pathname: "/applications/new", state }]}>
         <Routes>
           <Route path="/applications/new" element={<NewApplication />} />
           <Route path="/applications/:id" element={<p>Detail page</p>} />
@@ -89,6 +89,30 @@ describe("NewApplication", () => {
     fireEvent.submit(form);
     await screen.findByText("Detail page");
     expect(post).toHaveBeenLastCalledWith("/apps", expect.objectContaining({ jobDescription: "Java needed" }));
+  });
+
+  it("gets the description of a job added from Open Jobs", async () => {
+    post.mockResolvedValue({
+      data: { role: "Other title", jobUrl: "https://acme.test/1", description: "Java needed", confidence: 90 },
+    });
+    renderPage({ prefillJob: { company: "Acme", role: "Engineer", location: "NYC", jobUrl: "https://short.test/1" } });
+    expect(await screen.findByDisplayValue("Java needed")).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith("/apps/import", { externalSource: "https://short.test/1" });
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("https://acme.test/1");
+    expect(screen.getByPlaceholderText("Role")).toHaveValue("Engineer");
+  });
+
+  it("keeps the link and what's typed when the job can't be read", async () => {
+    post.mockResolvedValue({
+      data: { jobUrl: "https://jobs.test/1", confidence: 0, warnings: ["Could not fetch the page."] },
+    });
+    renderPage();
+    await userEvent.type(screen.getByPlaceholderText("Company"), "Acme");
+    await userEvent.click(screen.getByRole("button", { name: "Import from URL" }));
+    await userEvent.type(screen.getByPlaceholderText("https://example.com/jobs/123"), "https://jobs.test/1{Enter}");
+    expect(await screen.findByText(/We couldn't read this job/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("https://jobs.test/1");
+    expect(screen.getByPlaceholderText("Company")).toHaveValue("Acme");
   });
 
   it("shows the server's error next to the field it belongs to", async () => {
