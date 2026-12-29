@@ -23,6 +23,10 @@ public class AssistantUsage {
     public record Usage(int used, int limit) {
     }
 
+    /** Where a message was counted, so it can be given back even if the month or the plan has changed since. */
+    public record Counted(LocalDate month, String plan) {
+    }
+
     public AssistantUsage(JdbcClient jdbc, @Value("${app.assistant.monthly-messages}") int freeLimit,
             @Value("${app.assistant.pro-monthly-messages}") int proLimit) {
         this.jdbc = jdbc;
@@ -62,7 +66,7 @@ public class AssistantUsage {
     }
 
     /** Counts one message, or throws if the user has none left this month. */
-    public void countMessage(UUID userId) {
+    public Counted countMessage(UUID userId) {
         LocalDate month = currentMonth();
         String plan = planOf(userId);
         int monthlyLimit = limitOf(plan);
@@ -83,5 +87,14 @@ public class AssistantUsage {
                     + " of your assistant messages for this month. You can send more from "
                     + month.plusMonths(1).format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)) + ".");
         }
+        return new Counted(month, plan);
+    }
+
+    public void giveBack(UUID userId, Counted counted) {
+        jdbc.sql("UPDATE assistant_usage SET %1$s = %1$s - 1 WHERE user_id = :userId AND month = :month AND %1$s > 0"
+                .formatted(countColumn(counted.plan())))
+                .param("userId", userId)
+                .param("month", counted.month())
+                .update();
     }
 }

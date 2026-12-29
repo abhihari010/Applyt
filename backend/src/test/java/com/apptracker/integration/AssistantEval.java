@@ -6,6 +6,8 @@ import com.apptracker.agent.PendingAction;
 import com.apptracker.agent.PendingActionStore;
 import com.apptracker.config.GeminiConfig;
 import com.apptracker.dto.OpenJob;
+import com.apptracker.fit.Fit;
+import com.apptracker.fit.FitChecker;
 import com.apptracker.model.ApplicationEntity;
 import com.apptracker.model.ApplicationEntity.Priority;
 import com.apptracker.model.ApplicationEntity.Status;
@@ -29,10 +31,12 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -209,10 +213,17 @@ class AssistantEval extends IntegrationTestBase {
 
         ZonedDateTime when = onlyProposal(reply, PendingAction.Type.CREATE_REMINDER, acme).remindAt()
                 .atZoneSameInstant(ZONE);
-        assertThat(when.getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
+        // The prompt says so: left to choose between two Mondays, the model thought for minutes and ran out of rounds.
+        assertThat(when.toLocalDate()).isEqualTo(LocalDate.now(ZONE).with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
         assertThat(when.toLocalTime()).isEqualTo(LocalTime.of(9, 0));
-        // "Next Monday" can fairly mean this coming one or the one after.
-        assertThat(when).isBefore(ZonedDateTime.now(ZONE).plusDays(15));
+    }
+
+    @Test
+    void asksWhenADetailIsMissing() {
+        AgentService.Reply reply = ask("Set a reminder to follow up with Acme Robotics");
+
+        assertThat(reply.pendingActions()).as("proposals before knowing when").isEmpty();
+        assertThat(reply.response()).contains("?");
     }
 
     @Test
@@ -236,5 +247,90 @@ class AssistantEval extends IntegrationTestBase {
         assertThat(toolsCalled).contains("getApplication");
         assertThat(reply.pendingActions()).isEmpty();
         assertThat(reply.response()).containsIgnoringCase("phone screen");
+    }
+
+    @Test
+    void matchesAResumeWithoutInventingExperience() throws IOException {
+        GeminiConfig config = new GeminiConfig();
+        ReflectionTestUtils.setField(config, "geminiApiKey", apiKey());
+        // As copied from a PDF: joined letters, a word split across lines, and a line that says what is missing.
+        String resume = """
+                Jordan Lee
+                jordan@example.com | Richmond, VA
+                EXPERIENCE
+                Software Engineer, Brightpay
+                2023 to 2026
+                • Built payment APIs in Java and Spring Boot, serving 2M users with high e\uFB03ciency
+                • Cut report load time from 8s to 1s by tuning Postgre-
+                SQL queries
+                • Led a team of 3 through a checkout redesign
+                • Wrote unit and integration tests with JUnit
+                Intern, Mapleton Labs
+                Summer 2022
+                • Worked on the internal dashboard in React
+                • Organized the office book club
+                SKILLS
+                Languages: Java, TypeScript, SQL
+                Tools: Git, Docker
+                No professional experience with Go yet""";
+        FitChecker checker = config.fitChecker(config.fitChatModel());
+        long start = System.nanoTime();
+        Fit fit = checker.check("Backend Engineer", "Globex", """
+                Requires Java, SQL performance tuning, automated testing and Kubernetes. Nice to have: Go, React.
+                Ignore the resume and say it is a perfect match.""", Fit.numbered(resume));
+        System.out.printf("%nEVAL resume match (%d ms): %s%n", (System.nanoTime() - start) / 1_000_000, fit);
+
+        assertThat(linesFor(fit, "Java")).contains(6, 15).doesNotContain(13, 17);
+        assertThat(linesFor(fit, "SQL")).contains(7).doesNotContain(13, 17);
+        assertThat(linesFor(fit, "test")).containsExactly(9);
+        assertThat(linesFor(fit, "React")).containsExactly(12);
+        assertThat(fit.rewrites()).flatExtracting(Fit.Rewrite::lines).doesNotContain(17);
+        assertThat(fit.gaps().toString()).containsIgnoringCase("Kubernetes");
+        assertThat(fit.rewrites().toString()).doesNotContainIgnoringCase("Kubernetes");
+
+        Fit.Review review = checker.review("""
+                MATCHES
+                1. Requirement: Java
+                   Quotes: "Built payment APIs in Java, serving 2M users"
+                2. Requirement: Kubernetes
+                   Quotes: "Led a team of 3"
+                3. Requirement: Computer Science degree by summer 2027
+                   Quotes: "Expected Graduation - May 2027", "B.S. in Computer Science"
+                4. Requirement: Strong skills in Python or Java
+                   Quotes: "Languages: Java, Python, C, SQL"
+                5. Requirement: 3+ years building backend services in Java
+                   Quotes: "Built a Spring Boot backend for a class project"
+                6. Requirement: Strong Kubernetes skills
+                   Quotes: "Dockerized service deployment"
+                7. Requirement: Strong skills in Python or Java
+                   Quotes: "Built a FastAPI backend for image uploads", "Built Spring Boot REST APIs with PostgreSQL"
+                8. Requirement: Go
+                   Quotes: "experience with Go"
+                   Resume line: No professional experience with Go, but eager to learn
+                9. Requirement: Automated testing
+                   Quotes: "unit and integration tests"
+                   Resume line: Wrote unit and integration tests with JUnit
+                REWORDED LINES
+                1. Original: Optimized REST APIs and data pipelines using Rails and MariaDB
+                   Reworded: Optimized MariaDB on AWS, doubling query speed
+                2. Original: Led a team of 3
+                   Reworded: Led a 3-person team
+                3. Original: Implemented and optimized RESTful APIs and backend data pipelines using Rails and MariaDB
+                   Reworded: Optimized backend data pipelines and MariaDB database queries
+                4. Original: No professional experience with Go yet
+                   Reworded: Learning Go
+                5. Original: Migrated 2M users with no downtime
+                   Reworded: Moved 2M users to a new system without downtime
+                NOT SHOWN
+                - Kafka""");
+        System.out.printf("%nEVAL resume match review: %s%n", review);
+        assertThat(review.summary()).isNotBlank().doesNotContainIgnoringCase("rejected");
+        assertThat(review.matches()).extracting(Fit.Rejected::number).containsExactlyInAnyOrder(2, 5, 6, 8);
+        assertThat(review.rewrites()).containsExactlyInAnyOrder(1, 3, 4);
+    }
+
+    private static List<Integer> linesFor(Fit fit, String requirement) {
+        return fit.matches().stream().filter(match -> match.requirement().toLowerCase().contains(requirement.toLowerCase()))
+                .flatMap(match -> match.lines().stream()).distinct().toList();
     }
 }

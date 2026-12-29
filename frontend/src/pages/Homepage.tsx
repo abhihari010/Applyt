@@ -350,6 +350,9 @@ export default function Homepage() {
         </section>
       </main>
       <footer className="flex justify-center gap-6 px-4 pb-10 text-sm text-[#596154]">
+        <Link to="/pricing" className="underline">
+          Pricing
+        </Link>
         <Link to="/terms-of-service" className="underline">
           Terms of Service
         </Link>

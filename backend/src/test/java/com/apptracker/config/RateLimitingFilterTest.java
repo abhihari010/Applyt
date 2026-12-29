@@ -59,6 +59,18 @@ class RateLimitingFilterTest {
     }
 
     @Test
+    void resumeChecksShareOneLimitAcrossApplicationsButReadingIsFree() throws Exception {
+        RateLimitingFilter filter = new RateLimitingFilter(false);
+        for (int i = 0; i < 10; i++) {
+            assertThat(send(filter, request("/api/apps/" + i + "/fit", "1.1.1.1")).getStatus()).isEqualTo(200);
+        }
+        assertThat(send(filter, request("/api/apps/other/fit", "1.1.1.1")).getStatus()).isEqualTo(429);
+        MockHttpServletRequest read = request("/api/apps/other/fit", "1.1.1.1");
+        read.setMethod("GET");
+        assertThat(send(filter, read).getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void doesNotLimitOtherEndpoints() throws Exception {
         RateLimitingFilter filter = new RateLimitingFilter(false);
         for (int i = 0; i < 50; i++) {

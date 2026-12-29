@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ShieldCheck } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
+import { pathAfterLogin } from "../proIntent";
 
 export default function OAuth2Redirect() {
   const [searchParams] = useSearchParams();
@@ -21,7 +22,7 @@ export default function OAuth2Redirect() {
     if (code) {
       oauthLogin(code)
         .then(() => {
-          navigate("/dashboard", { replace: true });
+          navigate(pathAfterLogin(), { replace: true });
         })
         .catch(() => {
           navigate("/login?error=oauth_failed");

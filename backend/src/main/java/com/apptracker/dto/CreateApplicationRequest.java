@@ -26,7 +26,19 @@ public class CreateApplicationRequest {
 
     private OffsetDateTime dateApplied;
 
+    // Only used when creating. Later it has its own endpoint, so an update that leaves it out can't erase it.
+    @Size(max = 20000, message = "That's too long. The limit is 20,000 characters")
+    private String jobDescription;
+
     // Getters and Setters
+    public String getJobDescription() {
+        return jobDescription;
+    }
+
+    public void setJobDescription(String jobDescription) {
+        this.jobDescription = jobDescription;
+    }
+
     public String getCompany() {
         return company;
     }

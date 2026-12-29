@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { agentApi } from "../api";
+import { agentApi, billingApi } from "../api";
 import AssistantPanel from "./AssistantPanel";
 
 vi.mock("../api", () => ({
   agentApi: { usage: vi.fn(), chat: vi.fn(), confirm: vi.fn(), reject: vi.fn() },
+  billingApi: { get: vi.fn() },
 }));
 vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 
@@ -25,7 +27,9 @@ const action = (id: string) => ({
 function renderPanel() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AssistantPanel />
+      <MemoryRouter>
+        <AssistantPanel />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -45,6 +49,7 @@ describe("AssistantPanel", () => {
     sessionStorage.clear();
     vi.clearAllMocks();
     usage.mockResolvedValue({ data: { used: 0, limit: 30 } } as never);
+    vi.mocked(billingApi.get).mockResolvedValue({ data: { canUpgrade: false } } as never);
   });
 
   it("shows how many messages are used and updates it after each one", async () => {
@@ -110,6 +115,22 @@ describe("AssistantPanel", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(error);
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("offers an upgrade at the monthly limit only to those who can (%s)", async (canUpgrade) => {
+    vi.mocked(billingApi.get).mockResolvedValue({ data: { canUpgrade } } as never);
+    chat.mockRejectedValueOnce({ response: { status: 429, data: { error: "None left.", code: "MONTHLY_LIMIT" } } });
+    renderPanel();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Applyt" }));
+    await userEvent.type(screen.getByLabelText("Message the assistant"), "Hi{Enter}");
+    await screen.findByText("None left.");
+
+    if (canUpgrade) {
+      expect(await screen.findByRole("link", { name: "Upgrade to Pro" })).toHaveAttribute("href", "/settings?tab=plan");
+    } else {
+      await waitFor(() => expect(billingApi.get).toHaveBeenCalled());
+      expect(screen.queryByRole("link", { name: "Upgrade to Pro" })).not.toBeInTheDocument();
+    }
   });
 
   it("offers a retry when the chat request fails", async () => {

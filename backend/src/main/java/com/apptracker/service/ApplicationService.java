@@ -11,6 +11,7 @@ import com.apptracker.repository.ActivityRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,11 +27,13 @@ public class ApplicationService {
 
     private final ApplicationRepository applicationRepository;
     private final ActivityRepository activityRepository;
+    private final JdbcClient jdbc;
 
     public ApplicationService(ApplicationRepository applicationRepository,
-            ActivityRepository activityRepository) {
+            ActivityRepository activityRepository, JdbcClient jdbc) {
         this.applicationRepository = applicationRepository;
         this.activityRepository = activityRepository;
+        this.jdbc = jdbc;
     }
 
     @Transactional
@@ -56,7 +59,24 @@ public class ApplicationService {
         logActivity(saved.getId(), Activity.ActivityType.CREATED,
                 String.format("Application created for %s at %s", request.getRole(), request.getCompany()));
 
+        if (request.getJobDescription() != null && !request.getJobDescription().isBlank()) {
+            saveJobDescription(userId, saved.getId(), request.getJobDescription());
+        }
+
         return new ApplicationDTO(saved);
+    }
+
+    /** A different description clears the resume match, which was for the old one. */
+    @Transactional
+    public void saveJobDescription(UUID userId, UUID appId, String jobDescription) {
+        getApplicationById(userId, appId); // Checks that it's the user's.
+        applicationRepository.flush(); // A new application has to be in the database before the row that points to it.
+        jdbc.sql("""
+                INSERT INTO job_fits (application_id, job_description) VALUES (:id, :jobDescription)
+                ON CONFLICT (application_id) DO UPDATE
+                SET job_description = EXCLUDED.job_description, result = NULL, resume_updated_at = NULL
+                WHERE job_fits.job_description <> EXCLUDED.job_description
+                """).param("id", appId).param("jobDescription", jobDescription.strip()).update();
     }
 
     public Page<ApplicationDTO> getApplications(UUID userId, String status, String priority, String query,

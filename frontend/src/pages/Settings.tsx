@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { authApi, session } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import DeleteAccountModal from "../components/DeleteAccountModal";
@@ -30,6 +30,11 @@ export default function Settings() {
   const [activeTab, setActiveTab] = useState<
     "profile" | "security" | "preferences" | "plan"
   >(params.get("tab") === "plan" ? "plan" : "profile");
+  // A link to the plan has to work from this page too, where the state above already exists.
+  const { key: visit } = useLocation();
+  useEffect(() => {
+    if (params.get("tab") === "plan") setActiveTab("plan");
+  }, [visit]);
   const [profileForm, setProfileForm] = useState<ProfileForm>({
     name: "",
     email: "",

@@ -49,6 +49,7 @@ export default function Nav() {
     const publicNavItems = [
       { to: "/", label: "Home" },
       { to: "/features", label: "Features" },
+      { to: "/pricing", label: "Pricing" },
       { to: "/about", label: "About" },
       { to: "/login", label: "Login" },
     ];
@@ -70,7 +71,7 @@ export default function Nav() {
                 </Link>
               </div>
               {/* Desktop Navigation */}
-              <div className="hidden sm:ml-8 sm:flex sm:items-center sm:gap-1">
+              <div className="hidden md:ml-8 md:flex md:items-center md:gap-1">
                 {publicNavItems.map((item) => (
                   <NavLink
                     key={item.to}
@@ -84,7 +85,7 @@ export default function Nav() {
             </div>
 
             {/* Desktop Right Side - Sign Up Button */}
-            <div className="hidden sm:flex items-center space-x-4">
+            <div className="hidden md:flex items-center space-x-4">
               <Link
                 to="/signup"
                 className="applet-button inline-flex items-center rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-bold text-white shadow-soft-lg hover:bg-brand-700"
@@ -94,7 +95,7 @@ export default function Nav() {
             </div>
 
             {/* Mobile menu button */}
-            <div className="flex items-center sm:hidden">
+            <div className="flex items-center md:hidden">
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 className="applet-button inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-neutral-800 hover:bg-white"
@@ -114,7 +115,7 @@ export default function Nav() {
           <AnimatePresence>
             {mobileMenuOpen && (
               <motion.div
-                className="sm:hidden"
+                className="md:hidden"
                 initial={{ opacity: 0, y: -8, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -6, scale: 0.98 }}

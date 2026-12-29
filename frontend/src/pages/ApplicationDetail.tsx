@@ -13,11 +13,13 @@ import {
   Bell,
   Paperclip,
   Activity,
+  Target,
 } from "lucide-react";
 import api, { Application, applicationsApi } from "../api";
 import StatusBadge from "../components/StatusBadge";
 import PriorityBadge from "../components/PriorityBadge";
 import DetailsTab from "../components/tabs/DetailsTab";
+import FitTab from "../components/tabs/FitTab";
 import NotesTab from "../components/tabs/NotesTab";
 import ContactsTab from "../components/tabs/ContactsTab";
 import RemindersTab from "../components/tabs/RemindersTab";
@@ -28,6 +30,7 @@ import { AppShell, EmptyState, PageLoader } from "../components/AppShell";
 
 type Tab =
   | "details"
+  | "fit"
   | "notes"
   | "contacts"
   | "reminders"
@@ -49,6 +52,7 @@ export default function ApplicationDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<Tab>("details");
+  const [fitOpened, setFitOpened] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<any>({});
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -198,6 +202,7 @@ export default function ApplicationDetail() {
 
   const tabs = [
     { id: "details" as Tab, label: "Details", icon: FileText },
+    { id: "fit" as Tab, label: "Resume match", icon: Target },
     { id: "notes" as Tab, label: "Notes", icon: FileText },
     { id: "contacts" as Tab, label: "Contacts", icon: Users },
     { id: "reminders" as Tab, label: "Reminders", icon: Bell },
@@ -340,7 +345,10 @@ export default function ApplicationDetail() {
             {tabs.map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id === "fit") setFitOpened(true);
+                }}
                 className={`applet-button flex min-h-11 items-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold ${
                   activeTab === tab.id
                     ? "bg-brand-700 text-white"
@@ -362,6 +370,12 @@ export default function ApplicationDetail() {
               editForm={editForm}
               setEditForm={setEditForm}
             />
+          )}
+          {/* Hidden rather than removed, so switching tabs keeps text that isn't saved yet. */}
+          {fitOpened && (
+            <div hidden={activeTab !== "fit"}>
+              <FitTab key={id} applicationId={id!} />
+            </div>
           )}
           {activeTab === "notes" && (
             <NotesTab applicationId={id!} notes={notes} />

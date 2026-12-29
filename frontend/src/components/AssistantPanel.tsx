@@ -13,13 +13,14 @@ import {
   StickyNote,
   X,
 } from "lucide-react";
-import { agentApi, PendingAction } from "../api";
+import { Link } from "react-router-dom";
+import { agentApi, billingApi, PendingAction } from "../api";
 import { useAuth } from "../hooks/useAuth";
 
 type Turn =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "assistant"; text: string; actions: PendingAction[] }
-  | { id: string; role: "error"; text: string; retry?: string };
+  | { id: string; role: "error"; text: string; retry?: string; outOfMessages?: boolean };
 
 type ActionState = "pending" | "working" | "confirmed" | "dismissed" | "expired" | "gone" | "failed";
 
@@ -86,6 +87,12 @@ export default function AssistantPanel() {
     queryFn: () => agentApi.usage().then((res) => res.data),
     enabled: open,
   });
+  // Only people who can upgrade are offered it: not Pro users, and nobody if Stripe isn't set up.
+  const { data: billing } = useQuery({
+    queryKey: ["billing", user?.id],
+    queryFn: () => billingApi.get().then((res) => res.data),
+    enabled: open && thread.turns.some((turn) => turn.role === "error" && turn.outOfMessages),
+  });
   const reduceMotion = useReducedMotion();
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +139,13 @@ export default function AssistantPanel() {
       const chatError = error as ChatError;
       // Retrying can't work until next month.
       const outOfMessages = chatError.response?.data?.code === "MONTHLY_LIMIT";
-      addTurn({ id: newId(), role: "error", text: errorMessage(chatError), retry: outOfMessages ? undefined : message });
+      addTurn({
+        id: newId(),
+        role: "error",
+        text: errorMessage(chatError),
+        retry: outOfMessages ? undefined : message,
+        outOfMessages,
+      });
     } finally {
       setSending(false);
       // Failed messages can count too.
@@ -264,6 +277,15 @@ export default function AssistantPanel() {
                         >
                           Retry
                         </button>
+                      )}
+                      {turn.outOfMessages && billing?.canUpgrade && (
+                        <Link
+                          to="/settings?tab=plan"
+                          onClick={close}
+                          className="shrink-0 rounded-md px-2 py-1 font-semibold underline underline-offset-2"
+                        >
+                          Upgrade to Pro
+                        </Link>
                       )}
                     </div>
                   );

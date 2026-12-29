@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { billingApi } from "../api";
@@ -6,8 +6,10 @@ import { useAuth } from "../hooks/useAuth";
 
 export default function PlanSettings() {
   const { user } = useAuth();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const justPaid = params.get("checkout") === "success";
+  const startCheckout = params.get("checkout") === "start";
+  const started = useRef(false);
   const [slow, setSlow] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -43,6 +45,15 @@ export default function PlanSettings() {
       setLeaving(false);
     }
   };
+
+  // Someone who chose Pro before logging in goes straight to checkout, unless they can't upgrade.
+  useEffect(() => {
+    if (!startCheckout || !billing || started.current) return;
+    started.current = true;
+    // Taken out of the address first, so the Back button on Stripe's page doesn't open checkout again.
+    setParams({ tab: "plan" }, { replace: true });
+    if (billing.canUpgrade) void goTo("checkout");
+  }, [startCheckout, billing]);
 
   if (isError) {
     return (
@@ -95,10 +106,14 @@ export default function PlanSettings() {
       {billing.canUpgrade && !confirming && (
         <p className="mt-4 text-sm text-neutral-600">
           Renews monthly until you cancel. See the{" "}
+          <Link to="/pricing" className="underline">
+            pricing
+          </Link>
+          ,{" "}
           <Link to="/terms-of-service" className="underline">
             terms and refund rules
-          </Link>{" "}
-          and{" "}
+          </Link>
+          , and{" "}
           <Link to="/privacy-policy" className="underline">
             privacy policy
           </Link>

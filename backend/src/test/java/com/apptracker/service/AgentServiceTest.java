@@ -115,10 +115,30 @@ public class AgentServiceTest {
         void stopsAfterFiveAttempts() {
                 UUID userId = UUID.randomUUID();
                 when(gemini.chat(any(ChatRequest.class))).thenReturn(fakeToolRequest("getAnalytics", "{}"));
-                assertThrows(RuntimeException.class,
-                                () -> agentService.chat(userId, "How am I doing in my job search?", ZoneOffset.UTC, UUID.randomUUID()).response());
+
+                AgentService.Reply reply = agentService.chat(userId, "How am I doing in my job search?", ZoneOffset.UTC,
+                                UUID.randomUUID());
+
+                assertEquals("I couldn't work that out. Could you try again and be more specific?", reply.response());
+                assertTrue(reply.pendingActions().isEmpty());
                 verify(gemini, times(6)).chat(any(ChatRequest.class));
                 verify(analyticsService, times(5)).getAnalytics(userId);
+        }
+
+        @Test
+        void keepsAProposalMadeBeforeAFailure() {
+                UUID userId = UUID.randomUUID();
+                ApplicationDTO app = fakeApp(userId);
+                when(gemini.chat(any(ChatRequest.class)))
+                                .thenReturn(fakeToolRequest("updateStatus",
+                                                "{\"applicationId\": \"" + app.getId() + "\", \"status\": \"interview\"}"))
+                                .thenThrow(new RuntimeException("request timed out"));
+
+                AgentService.Reply reply = agentService.chat(userId, "I got an interview at Northwind!", ZoneOffset.UTC,
+                                UUID.randomUUID());
+
+                assertEquals(1, reply.pendingActions().size());
+                assertTrue(reply.response().contains("check and confirm"), reply.response());
         }
 
         @Test
@@ -347,6 +367,19 @@ public class AgentServiceTest {
                 // The user sees what the change really is, in words the model didn't write.
                 assertEquals(List.of("Change Northwind Labs (Backend Engineer) from APPLIED to REJECTED"),
                                 reply.pendingActions().stream().map(PendingAction::summary).toList());
+        }
+
+        /** Without these the model debates which Monday "next Monday" is, for minutes. */
+        @Test
+        void modelIsToldTheWeekdayAndWhatNextMondayMeans() {
+                when(gemini.chat(any(ChatRequest.class))).thenReturn(fakeChatResult("Hi"));
+                agentService.chat(UUID.randomUUID(), "Hi", ZoneOffset.UTC, UUID.randomUUID());
+
+                ArgumentCaptor<ChatRequest> request = ArgumentCaptor.forClass(ChatRequest.class);
+                verify(gemini).chat(request.capture());
+                String prompt = request.getValue().messages().get(0).toString();
+                assertTrue(prompt.matches("(?s).*date and time is [A-Z][a-z]+day, \\d{4}-.*"), prompt);
+                assertTrue(prompt.contains("means its first date after today"), prompt);
         }
 
         /** Fails when a tool is added, so someone checks that it only reads or proposes. */
