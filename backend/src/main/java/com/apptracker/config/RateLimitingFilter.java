@@ -28,6 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RateLimitingFilter extends OncePerRequestFilter {
 
     private static final String AGENT_CHAT = "/api/agent/chat";
+    // Stands for every application's check, so they share one limit.
+    private static final String FIT_CHECK = "/api/apps/{id}/fit";
 
     // Store buckets per IP address, or per user for the assistant
     private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
@@ -44,6 +46,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
         // Decoded, as the controllers match it. The raw URI would let /api/auth/logi%6E skip the limit.
         String uri = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+        // Only POST runs the model. GET reads the saved result.
+        if ("POST".equals(request.getMethod()) && uri.matches("/api/apps/[^/]+/fit")) {
+            uri = FIT_CHECK;
+        }
 
         // Apply rate limiting only to sensitive endpoints
         if (shouldRateLimit(uri)) {
@@ -72,7 +78,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                 uri.startsWith("/api/auth/register") ||
                 uri.startsWith("/api/auth/resend-verification-email") ||
                 uri.startsWith("/api/forgot-password") ||
-                uri.startsWith(AGENT_CHAT);
+                uri.startsWith(AGENT_CHAT) ||
+                uri.equals(FIT_CHECK);
     }
 
     /**
@@ -106,7 +113,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             // AssistantUsage holds the monthly limit.
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         } else {
-            // Default: 10 requests per minute
+            // Default, and resume match: 10 requests per minute
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         }
 
@@ -122,7 +129,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
      */
     private String getClientKey(HttpServletRequest request, String uri) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (uri.startsWith(AGENT_CHAT) && auth != null) {
+        if ((uri.startsWith(AGENT_CHAT) || uri.equals(FIT_CHECK)) && auth != null) {
             return "user:" + auth.getPrincipal();
         }
         return getClientIp(request);

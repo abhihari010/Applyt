@@ -372,6 +372,33 @@ export const billingApi = {
   portal: () => api.post<{ url: string }>("/billing/portal"),
 };
 
+export interface Fit {
+  summary: string;
+  matches: { requirement: string; evidence: string[] }[];
+  unconfirmed: { requirement: string; reason: string }[];
+  gaps: string[];
+  optionalGaps: string[];
+  rewrites: { original: string; suggestion: string; reason: string }[];
+}
+
+export interface JobFit {
+  jobDescription: string;
+  result: Fit | null;
+  outdated: boolean;
+}
+
+export const resumeApi = {
+  get: () => api.get<{ content: string }>("/resume"),
+  save: (content: string) => api.put("/resume", { content }),
+  delete: () => api.delete("/resume"),
+};
+
+export const fitApi = {
+  get: (appId: string) => api.get<JobFit>(`/apps/${appId}/fit`),
+  saveJobDescription: (appId: string, content: string) => api.put(`/apps/${appId}/job-description`, { content }),
+  check: (appId: string) => api.post<JobFit>(`/apps/${appId}/fit`),
+};
+
 export const agentApi = {
   usage: () => api.get<AssistantUsage>("/agent/usage"),
 

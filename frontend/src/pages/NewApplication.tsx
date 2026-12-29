@@ -12,6 +12,7 @@ import ImportJobModal, {
 import { Link as LinkIcon, AlertCircle } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { AppShell, PageHeader } from "../components/AppShell";
+import TextLimit, { TEXT_LIMIT } from "../components/TextLimit";
 type FormState = {
   company: string;
   role: string;
@@ -20,6 +21,7 @@ type FormState = {
   dateApplied?: string;
   priority?: "LOW" | "MEDIUM" | "HIGH";
   status?: string;
+  jobDescription?: string;
 };
 
 export default function NewApplication() {
@@ -96,6 +98,7 @@ export default function NewApplication() {
       role: data.role || "",
       location: data.location || "",
       jobUrl: data.jobUrl || "",
+      jobDescription: data.description || "",
     });
   };
 
@@ -218,6 +221,20 @@ export default function NewApplication() {
               <p className="text-red-600 text-sm">{errors.jobUrl}</p>
             )}
           </div>
+          <div>
+            <label htmlFor="job-description" className="mb-1 block text-sm font-semibold text-neutral-700">
+              Job description
+            </label>
+            <textarea
+              id="job-description"
+              value={form.jobDescription || ""}
+              onChange={(e) => setForm({ ...form, jobDescription: e.target.value })}
+              placeholder="Optional. Used to compare the job to your resume"
+              rows={6}
+              className="field leading-6"
+            />
+            <TextLimit text={form.jobDescription || ""} />
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-semibold text-neutral-700">
@@ -276,7 +293,7 @@ export default function NewApplication() {
           <div className="flex items-center gap-2 pt-2">
             <button
               type="submit"
-              disabled={createMut.isPending}
+              disabled={createMut.isPending || (form.jobDescription ?? "").length > TEXT_LIMIT}
               className="btn-primary"
             >
               {createMut.isPending ? "Creating..." : "Create Application"}

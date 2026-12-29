@@ -1,19 +1,27 @@
 package com.apptracker.config;
 
+import java.time.Duration;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 import com.apptracker.agent.AgentTools;
 import com.apptracker.agent.Assistant;
 import com.apptracker.exception.BadRequestException;
 import com.apptracker.exception.ResourceNotFoundException;
 import com.apptracker.exception.UnauthorizedException;
+import com.apptracker.fit.FitChecker;
 
 import dev.langchain4j.memory.ChatMemory;
+import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.googleai.GeminiThinkingConfig;
+import dev.langchain4j.model.googleai.GeminiThinkingConfig.GeminiThinkingLevel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
@@ -30,6 +38,7 @@ public class GeminiConfig {
     private String geminiApiKey;
 
     @Bean
+    @Primary
     public ChatModel geminiChatModel() {
         ChatModel gemini = GoogleAiGeminiChatModel.builder()
                 .apiKey(geminiApiKey)
@@ -38,6 +47,26 @@ public class GeminiConfig {
                 .sendThinking(true)
                 .build();
         return gemini;
+    }
+
+    /** For resume match. Low thinking was about three times faster and rejected the same false claims. */
+    @Bean
+    public ChatModel fitChatModel() {
+        return GoogleAiGeminiChatModel.builder()
+                .apiKey(geminiApiKey)
+                .modelName("gemini-3.8-flash")
+                .thinkingConfig(GeminiThinkingConfig.builder().thinkingLevel(GeminiThinkingLevel.LOW).build())
+                // A check is two calls, each tried at most twice. The defaults could keep someone waiting 6 minutes.
+                .timeout(Duration.ofSeconds(40))
+                .maxRetries(1)
+                // Has Gemini enforce the shape of its answer.
+                .supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA)
+                .build();
+    }
+
+    @Bean
+    public FitChecker fitChecker(@Qualifier("fitChatModel") ChatModel gemini) {
+        return AiServices.create(FitChecker.class, gemini);
     }
 
     @Bean

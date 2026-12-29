@@ -227,8 +227,16 @@ class ImportServiceTest {
     void jsonLdTruncatesLongDescriptions() {
         ImportResponse response = new ImportResponse();
         parseWith("tryJsonLdParsing",
-                jsonLd("{\"@type\":\"JobPosting\",\"description\":\"" + "x".repeat(6000) + "\"}"), response);
-        assertThat(response.getDescription()).hasSize(5000);
+                jsonLd("{\"@type\":\"JobPosting\",\"description\":\"" + "x".repeat(16000) + "\"}"), response);
+        assertThat(response.getDescription()).hasSize(15000);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<p>You&nbsp;know <b>Java</b></p><ul><li>5 years</li><li>SQL</li></ul>",
+            "&lt;p&gt;You know Java&lt;/p&gt;&lt;li&gt;5 years&lt;/li&gt;&lt;li&gt;SQL&lt;/li&gt;",
+            "You know Java\n\n5 years\nSQL"})
+    void descriptionsBecomePlainText(String html) {
+        assertThat(ImportService.toPlainText(html)).isEqualTo("You know Java\n5 years\nSQL");
     }
 
     @ParameterizedTest

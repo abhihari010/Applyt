@@ -55,6 +55,12 @@ export default function PrivacyPolicy() {
                   add to the app.
                 </li>
                 <li>
+                  <strong>Resume:</strong> If you use Resume match, the resume
+                  text and job descriptions you save, and the results. You can
+                  delete your resume there at any time, which also deletes the
+                  results.
+                </li>
+                <li>
                   <strong>Assistant Conversations:</strong> The messages you
                   send to the AI assistant and its replies.
                 </li>
@@ -196,9 +202,11 @@ export default function PrivacyPolicy() {
                   Google's Gemini API. When you use it, we send Google your
                   recent messages in that conversation and the information
                   needed to answer, such as details of your job applications,
-                  your notes, and statistics about your job search. We do not
-                  send your password or attachments. If you do not use the
-                  assistant, none of this is sent. Please avoid including
+                  your notes, and statistics about your job search. When you
+                  check a resume match, we send Google the resume text you
+                  saved, the job description, and the company and role. We do
+                  not send your password or attachments. If you use neither
+                  feature, none of this is sent. Please avoid including
                   sensitive information in your messages.
                 </li>
                 <li>

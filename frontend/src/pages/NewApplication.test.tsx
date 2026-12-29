@@ -10,7 +10,7 @@ import NewApplication from "./NewApplication";
 vi.mock("../api", () => ({ default: { post: vi.fn() } }));
 vi.mock("../components/AppShell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
-  PageHeader: () => null,
+  PageHeader: ({ actions }: { actions: ReactNode }) => <>{actions}</>,
 }));
 
 const post = vi.mocked(apiClient.post);
@@ -75,6 +75,20 @@ describe("NewApplication", () => {
       "/apps",
       expect.objectContaining({ company: "Acme", role: "Engineer", status: "SAVED", priority: "MEDIUM" }),
     );
+  });
+
+  it("keeps the description of an imported job", async () => {
+    post.mockResolvedValueOnce({
+      data: { company: "Acme", role: "Engineer", description: "Java needed", confidence: 90, warnings: [] },
+    });
+    post.mockResolvedValueOnce({ data: { id: "42" } });
+    const form = renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "Import from URL" }));
+    await userEvent.type(screen.getByPlaceholderText("https://example.com/jobs/123"), "https://jobs.test/1{Enter}");
+    expect(await screen.findByDisplayValue("Java needed")).toBeInTheDocument();
+    fireEvent.submit(form);
+    await screen.findByText("Detail page");
+    expect(post).toHaveBeenLastCalledWith("/apps", expect.objectContaining({ jobDescription: "Java needed" }));
   });
 
   it("shows the server's error next to the field it belongs to", async () => {

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.jsoup.Connection;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
 import org.jsoup.Jsoup;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,6 +23,7 @@ import java.util.UUID;
 @Service
 public class ImportService {
     private static final int MAX_REDIRECTS = 5;
+    private static final int MAX_DESCRIPTION = 15000;
 
     public ImportResponse importApplication(UUID userId, ImportRequest importRequest) {
         String url = importRequest.getExternalSource();
@@ -296,7 +298,7 @@ public class ImportService {
                     // Extract description
                     String desc = jobPosting.path("description").asText(null);
                     if (desc != null && !desc.isEmpty()) {
-                        response.setDescription(desc.length() > 5000 ? desc.substring(0, 5000) : desc);
+                        response.setDescription(toPlainText(desc));
                     }
 
                     return 90; // High confidence from structured data
@@ -306,6 +308,14 @@ public class ImportService {
             // JSON-LD parsing failed, continue to other strategies
         }
         return 0;
+    }
+
+    /** Job boards put HTML in the description, sometimes escaped. Keeps the line breaks. */
+    static String toPlainText(String html) {
+        Document doc = Jsoup.parse(html.contains("<") ? html : Parser.unescapeEntities(html, false));
+        doc.select("br, p, div, li, h1, h2, h3, h4, h5, h6").before("\n");
+        String text = doc.wholeText().replaceAll("[ \\t\\r\\u00a0]+", " ").replaceAll(" ?\\n[ \\n]*", "\n").strip();
+        return text.length() > MAX_DESCRIPTION ? text.substring(0, MAX_DESCRIPTION) : text;
     }
 
     private int tryOpenGraphParsing(Document doc, ImportResponse response) {
@@ -328,7 +338,7 @@ public class ImportService {
         // og:description
         String desc = getMetaContent(doc, "og:description");
         if (desc != null && !desc.isEmpty()) {
-            response.setDescription(desc.length() > 5000 ? desc.substring(0, 5000) : desc);
+            response.setDescription(toPlainText(desc));
         }
 
         // twitter:title as fallback

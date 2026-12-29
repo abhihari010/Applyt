@@ -13,6 +13,7 @@ const plans = [
       "Applications, board, and notes",
       "Email reminders and analytics",
       "CSV import and open job listings",
+      "Resume match for each job (1 message per check)",
       "30 AI assistant messages a month",
     ],
   },
