@@ -50,6 +50,33 @@ export default function NewApplication() {
     }
   }, [job]);
 
+  // Open Jobs doesn't come with descriptions, so read it from the job's own page.
+  const [loadingDescription, setLoadingDescription] = useState(false);
+  useEffect(() => {
+    if (!job) return;
+    let current = true;
+    setLoadingDescription(true);
+    apiClient
+      .post<ImportedData>("/apps/import", { externalSource: job.jobUrl })
+      .then(({ data }) => {
+        if (!current) return;
+        setForm((form) => ({
+          ...form,
+          // Never over something typed while this was loading.
+          jobDescription: form.jobDescription || data.description || "",
+          jobUrl:
+            form.jobUrl === job.jobUrl && data.confidence >= 90
+              ? data.jobUrl
+              : form.jobUrl,
+        }));
+      })
+      .catch(() => {}) // It's optional, and the user can still paste it in.
+      .finally(() => current && setLoadingDescription(false));
+    return () => {
+      current = false;
+    };
+  }, [job]);
+
   const createMut = useMutation<any, Error, FormState>({
     mutationFn: async (payload: FormState) => {
       const res = await apiClient.post("/apps", payload);
@@ -94,11 +121,11 @@ export default function NewApplication() {
     setImportedData(data);
     setForm({
       ...form,
-      company: data.company || "",
-      role: data.role || "",
-      location: data.location || "",
-      jobUrl: data.jobUrl || "",
-      jobDescription: data.description || "",
+      company: data.company || form.company,
+      role: data.role || form.role,
+      location: data.location || form.location,
+      jobUrl: data.jobUrl || form.jobUrl,
+      jobDescription: data.description || form.jobDescription,
     });
   };
 
@@ -131,9 +158,13 @@ export default function NewApplication() {
             <div className="flex items-start justify-between mb-2">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold text-brand-900">
-                  Auto-imported from URL
+                  {importedData.role
+                    ? "Auto-imported from URL"
+                    : "We couldn't read this job, so fill in what's missing"}
                 </p>
-                <ConfidenceBadge confidence={importedData.confidence} />
+                {importedData.role && (
+                  <ConfidenceBadge confidence={importedData.confidence} />
+                )}
               </div>
             </div>
             {importedData.warnings && importedData.warnings.length > 0 && (
@@ -229,7 +260,11 @@ export default function NewApplication() {
               id="job-description"
               value={form.jobDescription || ""}
               onChange={(e) => setForm({ ...form, jobDescription: e.target.value })}
-              placeholder="Optional. Used to compare the job to your resume"
+              placeholder={
+                loadingDescription
+                  ? "Getting the description from the job's page..."
+                  : "Optional. Used to compare the job to your resume"
+              }
               rows={6}
               className="field leading-6"
             />

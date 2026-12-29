@@ -123,6 +123,18 @@
             <artifactId>commons-csv</artifactId>
             <version>1.14.1</version>
         </dependency>
+        <!-- Reads .xlsx files a row at a time, so a big one doesn't fill the server's memory. -->
+        <dependency>
+            <groupId>org.dhatim</groupId>
+            <artifactId>fastexcel-reader</artifactId>
+            <version>0.20.4</version>
+        </dependency>
+        <!-- fastexcel-reader's zip library was built for this version. Spring Boot would pick an older one. -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-lang3</artifactId>
+            <version>3.18.0</version>
+        </dependency>
         <!-- Rate limiting with Bucket4j -->
         <dependency>
             <groupId>com.bucket4j</groupId>

@@ -169,7 +169,7 @@ export default function Applications() {
               className="btn-secondary"
             >
               <Upload className="h-4 w-4" />
-              Import CSV
+              Import file
             </button>
             <button
               onClick={() => navigate("/applications/new")}
@@ -256,7 +256,7 @@ export default function Applications() {
           description={
             searchQuery || statusFilter !== "ALL" || priorityFilter !== "ALL"
               ? "The current filters are hiding everything. Clear them to get back to your full pipeline."
-              : "Add your first application or import a CSV to start building your search cockpit."
+              : "Add your first application or import a spreadsheet to start building your search cockpit."
           }
           action={
             hasActiveFilters ? (

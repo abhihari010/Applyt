@@ -66,8 +66,8 @@ export default function NotesTab({ applicationId, notes }: NotesTabProps) {
             className="bg-gray-50 rounded-lg p-4 flex justify-between items-start gap-3"
           >
             {bulk.checkbox(note, `Select note: ${note.content}`)}
-            <div className="flex-1">
-              <p className="text-gray-700">{note.content}</p>
+            <div className="min-w-0 flex-1">
+              <p className="whitespace-pre-wrap break-words text-gray-700">{note.content}</p>
               <p className="text-xs text-gray-500 mt-2">
                 {format(new Date(note.createdAt), "MMM d, yyyy h:mm a")}
               </p>

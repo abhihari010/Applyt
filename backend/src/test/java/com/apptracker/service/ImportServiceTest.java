@@ -32,6 +32,7 @@ class ImportServiceTest {
     /** Answers DNS from this map so tests never touch the network. IP literals resolve without a lookup. */
     private static final Map<String, String> DNS = Map.of(
             "boards.greenhouse.io", "93.184.216.34",
+            "boards-api.greenhouse.io", "93.184.216.34",
             "example.com", "93.184.216.34",
             "internal.example.com", "10.0.0.5",
             "metadata.example.com", "169.254.169.254");
@@ -65,6 +66,95 @@ class ImportServiceTest {
         when(response.statusCode()).thenReturn(200);
         when(response.parse()).thenReturn(Jsoup.parse(html));
         return response;
+    }
+
+    private void json(String url, String body) {
+        Connection.Response response = mock(Connection.Response.class);
+        when(response.body()).thenReturn(body);
+        pages.put(url, response);
+    }
+
+    @Test
+    void readsAGreenhouseJobFromItsFeedBehindAShortLink() {
+        pages.put("https://example.com/a", redirectTo("https://boards.greenhouse.io/acme/jobs/12"));
+        json("https://boards-api.greenhouse.io/v1/boards/acme/jobs/12", """
+                {"title": "Engineer (New Grad)", "company_name": "Acme", "location": {"name": "Austin, TX"},
+                 "content": "&lt;p&gt;Build APIs&lt;/p&gt;"}""");
+
+        ImportResponse job = importUrl("https://example.com/a");
+
+        assertThat(job.getRole()).isEqualTo("Engineer (New Grad)");
+        assertThat(job.getCompany()).isEqualTo("Acme");
+        assertThat(job.getLocation()).isEqualTo("Austin, TX");
+        assertThat(job.getDescription()).isEqualTo("Build APIs");
+        assertThat(job.getJobUrl()).isEqualTo("https://boards.greenhouse.io/acme/jobs/12");
+        assertThat(job.getConfidence()).isEqualTo(90);
+    }
+
+    @Test
+    void readsTheGreenhousePageWhenTheFeedFails() throws Exception {
+        pages.put("https://boards.greenhouse.io/acme/jobs/12",
+                page("<title>Engineer at Acme</title><meta property=og:site_name content=Acme><p>" + "Build APIs. ".repeat(80)));
+
+        ImportResponse job = importUrl("boards.greenhouse.io/acme/jobs/12"); // Pasted without https://
+
+        assertThat(job.getRole()).isEqualTo("Engineer");
+        assertThat(job.getDescription()).contains("Build APIs.");
+        assertThat(job.getWarnings()).anyMatch(warning -> warning.contains("page's text"));
+    }
+
+    @Test
+    void readsAGreenhouseJobShownInsideACompanyPage() throws Exception {
+        pages.put("https://example.com/careers?gh_jid=7", page(
+                "<title>Careers</title><script src=\"https://boards.greenhouse.io/embed/job_board/js?for=acme\"></script>"));
+        json("https://boards-api.greenhouse.io/v1/boards/acme/jobs/7", "{\"title\": \"Analyst\", \"company_name\": \"Acme\"}");
+
+        assertThat(importUrl("https://example.com/careers?gh_jid=7").getRole()).isEqualTo("Analyst");
+    }
+
+    @Test
+    void readsMicrodata() {
+        ImportResponse job = new ImportResponse();
+        int confidence = parseWith("tryMicrodataParsing", """
+                <div itemscope itemtype="http://schema.org/JobPosting"><h1 itemprop="title">Data Intern</h1>
+                <span itemprop="jobLocation"><meta itemprop="addressLocality" content="Edmonton">
+                <meta itemprop="addressRegion" content="AB"></span>
+                <meta itemprop="hiringOrganization" content="Acme"><div itemprop="description"><p>Clean data</p></div></div>
+                """, job);
+
+        assertThat(confidence).isEqualTo(90);
+        assertThat(job.getRole()).isEqualTo("Data Intern");
+        assertThat(job.getLocation()).isEqualTo("Edmonton, AB");
+        assertThat(job.getCompany()).isEqualTo("Acme");
+        assertThat(job.getDescription()).isEqualTo("Clean data");
+    }
+
+    @Test
+    void readsTheJobInsideAUkgScript() {
+        ImportResponse job = new ImportResponse();
+        parseWith("tryUkgParsing", """
+                <script>var job = new US.Opportunity.CandidateOpportunityDetail({"Title": "QA Intern", "Description": "<p>Test</p>",
+                "Locations": [{"Address": {"City": "Guelph", "State": {"Name": "Ontario"}, "Country": {"Name": "Canada"}}}]});</script>
+                """, job);
+
+        assertThat(job.getRole()).isEqualTo("QA Intern");
+        assertThat(job.getLocation()).isEqualTo("Guelph, Ontario, Canada");
+        assertThat(job.getDescription()).isEqualTo("Test");
+    }
+
+    @Test
+    void jsonLdReadsGraphsSeveralLocationsAndSeparateQualifications() {
+        ImportResponse job = new ImportResponse();
+        parseWith("tryJsonLdParsing", "<script type='application/ld+json'>{broken</script>" + jsonLd("""
+                {"@graph": [{"@type": "WebPage"}, {"@type": ["JobPosting"], "title": "R&amp;D Engineer",
+                 "description": "Build", "qualifications": "3 years of Java", "jobLocation": [
+                 {"address": {"addressLocality": "Austin", "addressRegion": "TX,US", "addressCountry": {"name": "US"}}},
+                 {"address": {"addressLocality": "", "addressRegion": null}},
+                 {"address": {"addressLocality": "Denver", "addressRegion": "CO"}}]}]}"""), job);
+
+        assertThat(job.getRole()).isEqualTo("R&D Engineer");
+        assertThat(job.getLocation()).isEqualTo("Austin, TX, US; Denver, CO");
+        assertThat(job.getDescription()).isEqualTo("Build\n\nQualifications\n3 years of Java");
     }
 
     private ImportResponse importUrl(String url) {
@@ -227,8 +317,8 @@ class ImportServiceTest {
     void jsonLdTruncatesLongDescriptions() {
         ImportResponse response = new ImportResponse();
         parseWith("tryJsonLdParsing",
-                jsonLd("{\"@type\":\"JobPosting\",\"description\":\"" + "x".repeat(16000) + "\"}"), response);
-        assertThat(response.getDescription()).hasSize(15000);
+                jsonLd("{\"@type\":\"JobPosting\",\"description\":\"" + "x".repeat(21000) + "\"}"), response);
+        assertThat(response.getDescription()).hasSize(20000);
     }
 
     @ParameterizedTest
@@ -305,8 +395,8 @@ class ImportServiceTest {
     }
 
     @Test
-    void cleanTextCollapsesWhitespaceAndDropsParentheticals() {
+    void cleanTextCollapsesWhitespaceAndKeepsParentheticals() {
         String cleaned = ReflectionTestUtils.invokeMethod(service, "cleanText", "  Senior   Engineer (Remote)\n ");
-        assertThat(cleaned).isEqualTo("Senior Engineer");
+        assertThat(cleaned).isEqualTo("Senior Engineer (Remote)");
     }
 }

@@ -462,7 +462,37 @@ class ApplicationApiTest extends IntegrationTestBase {
         uploadCsv("apps.csv", "").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("File is empty"));
         uploadCsv("apps.exe", "company,role\n").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("Only CSV files are supported"));
+                .andExpect(jsonPath("$.error").value("Only CSV and Excel files are supported"));
+    }
+
+    @Test
+    void importPreviewsThenSavesOnceWithNotes() throws Exception {
+        String csv = "Employer,Title,Salary,Recruiter\nAcme,Engineer,$120k,Sam\n";
+        mvc.perform(as(user, multipart("/api/applications/import/preview")
+                .file(new MockMultipartFile("file", "apps.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rowCount").value(1))
+                .andExpect(jsonPath("$.columns[0].field").value("COMPANY"))
+                .andExpect(jsonPath("$.columns[2].field").value("NOTE"))
+                .andExpect(jsonPath("$.columns[2].samples[0]").value("$120k"));
+        list("").andExpect(jsonPath("$.totalElements").value(0));
+
+        uploadCsv("apps.csv", csv).andExpect(status().isOk()).andExpect(jsonPath("$.successCount").value(1));
+        uploadCsv("apps.csv", csv).andExpect(status().isOk())
+                .andExpect(jsonPath("$.successCount").value(0))
+                .andExpect(jsonPath("$.skippedCount").value(1));
+        String page = list("").andExpect(jsonPath("$.totalElements").value(1)).andReturn().getResponse().getContentAsString();
+        String app = "/api/apps/" + json.readTree(page).at("/content/0/id").asText();
+        mvc.perform(as(user, get(app + "/notes")))
+                .andExpect(jsonPath("$[*].content", org.hamcrest.Matchers.contains("Salary: $120k", "Recruiter: Sam")));
+        mvc.perform(as(user, get(app + "/activity"))).andExpect(jsonPath("$[?(@.message == '2 notes added')]").exists());
+    }
+
+    @Test
+    void importRefusesAnUnknownField() throws Exception {
+        mvc.perform(as(user, multipart("/api/applications/import/csv")
+                .file(new MockMultipartFile("file", "apps.csv", "text/csv", "a,b\n1,2\n".getBytes(StandardCharsets.UTF_8)))
+                .param("fields", "COMPANY,PASSWORD"))).andExpect(status().isBadRequest());
     }
 
     @Test

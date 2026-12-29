@@ -9,6 +9,9 @@ import com.apptracker.repository.ActivityRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,6 +49,29 @@ public class NoteService {
         activityRepository.save(activity);
 
         return saved;
+    }
+
+    /** Saves an import's notes, to be listed in this order, with one line in the activity for all of them. */
+    @Transactional
+    public void createNotes(UUID userId, UUID appId, List<String> contents) {
+        applicationService.getApplicationEntityById(userId, appId);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        List<Note> notes = new ArrayList<>();
+        for (String content : contents) {
+            Note note = new Note();
+            note.setApplicationId(appId);
+            note.setContent(content);
+            note.setCreatedAt(now.minus(notes.size(), ChronoUnit.MILLIS)); // The newest is listed first
+            notes.add(note);
+        }
+        noteRepository.saveAll(notes);
+
+        Activity activity = new Activity();
+        activity.setApplicationId(appId);
+        activity.setType(Activity.ActivityType.NOTE_ADDED);
+        activity.setMessage(notes.size() == 1 ? "Note added" : notes.size() + " notes added");
+        activityRepository.save(activity);
     }
 
     public List<Note> getNotes(UUID userId, UUID appId) {

@@ -3,27 +3,45 @@ package com.apptracker.service;
 import com.apptracker.dto.ApplicationDTO;
 import com.apptracker.dto.CreateApplicationRequest;
 import com.apptracker.dto.CsvImportResult;
+import com.apptracker.dto.ImportError;
+import com.apptracker.dto.ImportPreview;
+import com.apptracker.dto.ImportPreview.Field;
+import com.apptracker.exception.BadRequestException;
 import com.apptracker.model.ApplicationEntity;
+import com.apptracker.repository.ApplicationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.PlatformTransactionManager;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.within;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,18 +49,31 @@ class CsvImportServiceTest {
 
     private final UUID userId = UUID.randomUUID();
     private ApplicationService applicationService;
+    private final NoteService notes = mock(NoteService.class);
+    private final ApplicationRepository applications = mock(ApplicationRepository.class);
     private CsvImportService service;
 
     @BeforeEach
     void setUp() {
         applicationService = mock(ApplicationService.class);
         when(applicationService.createApplication(any(), any())).thenReturn(new ApplicationDTO());
-        service = new CsvImportService(applicationService);
+        service = new CsvImportService(applicationService, notes, applications, mock(PlatformTransactionManager.class));
     }
 
     private CsvImportResult importCsv(String csv) {
-        return service.importApplications(userId,
-                new MockMultipartFile("file", "apps.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)));
+        return service.importApplications(userId, file(csv.getBytes(StandardCharsets.UTF_8)), null, null);
+    }
+
+    private static MockMultipartFile file(byte[] content) {
+        return new MockMultipartFile("file", "apps.csv", "text/csv", content);
+    }
+
+    /** The notes saved with the only imported row. */
+    @SuppressWarnings("unchecked")
+    private List<String> savedNotes() {
+        ArgumentCaptor<List<String>> captor = ArgumentCaptor.forClass(List.class);
+        verify(notes).createNotes(eq(userId), any(), captor.capture());
+        return captor.getValue();
     }
 
     /** Imports a single row and returns the request handed to ApplicationService. */
@@ -76,11 +107,12 @@ class CsvImportServiceTest {
         assertThat(request.getStatus()).isEqualTo("APPLIED");
         assertThat(request.getPriority()).isEqualTo("MEDIUM");
         assertThat(request.getLocation()).isNull();
-        assertThat(request.getDateApplied()).isCloseTo(OffsetDateTime.now(), within(1, java.time.temporal.ChronoUnit.MINUTES));
+        assertThat(request.getDateApplied()).isNull(); // Not today: we don't know
+        verify(notes, never()).createNotes(any(), any(), any());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"role", "position", "job_title", "title", "ROLE"})
+    @ValueSource(strings = {"role", "position", "job_title", "title", "ROLE", "Job Title", "Position"})
     void acceptsRoleHeaderAliasesInAnyCase(String header) {
         assertThat(importedRow("Company," + header + "\nAcme,Engineer\n").getRole()).isEqualTo("Engineer");
     }
@@ -103,17 +135,46 @@ class CsvImportServiceTest {
             "03/15/2024, 2024, 3, 15",
             "15/03/2024, 2024, 3, 15", // day can't be a month, so falls through to dd/MM
             "01/02/2024, 2024, 1, 2", // ambiguous dates are read as US month-first
-            "3/4/2024, 2024, 3, 4"
+            "3/4/2024, 2024, 3, 4",
+            "3/4/24, 2024, 3, 4",
+            "4.3.2024, 2024, 3, 4", // dots are day first
+            "2024/03/04, 2024, 3, 4",
+            "3/4/2024 14:30, 2024, 3, 4",
+            "2024-03-04 09:15:00, 2024, 3, 4",
+            "4-Mar-24, 2024, 3, 4",
+            "4 March 2024, 2024, 3, 4",
+            "Mar 4 2024, 2024, 3, 4",
+            "'Monday, March 4th, 2024', 2024, 3, 4"
     })
     void parsesSupportedDateFormats(String date, int year, int month, int day) {
-        OffsetDateTime parsed = importedRow("company,role,date\nAcme,Engineer," + date + "\n").getDateApplied();
+        OffsetDateTime parsed = importedRow("company,role,date\nAcme,Engineer,\"" + date + "\"\n").getDateApplied();
         assertThat(parsed).isEqualTo(OffsetDateTime.of(year, month, day, 0, 0, 0, 0, ZoneOffset.UTC));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-date", "02/30/2024", "sometime 5"})
+    void aDateWeCannotReadIsKeptInTheNoteInsteadOfBecomingToday(String date) {
+        CsvImportResult result = importCsv("company,role,date\nAcme,Engineer," + date + "\n");
+        assertThat(result.getSuccessCount()).isEqualTo(1);
+        assertThat(result.getWarnings()).hasSize(1);
+        assertThat(savedNotes()).containsExactly("Date applied: " + date);
+    }
+
     @Test
-    void unparseableDateFallsBackToNow() {
-        OffsetDateTime parsed = importedRow("company,role,date\nAcme,Engineer,not-a-date\n").getDateApplied();
-        assertThat(parsed).isCloseTo(OffsetDateTime.now(), within(1, java.time.temporal.ChronoUnit.MINUTES));
+    void aDateWithoutAYearIsTheLastTimeItHappened() {
+        LocalDate day = LocalDate.now().plusDays(40);
+        OffsetDateTime parsed = importedRow("company,role,date\nAcme,Engineer,"
+                + day.getMonthValue() + "/" + day.getDayOfMonth() + "\n").getDateApplied();
+        assertThat(parsed.toLocalDate()).isBefore(LocalDate.now()).isAfter(LocalDate.now().minusYears(1));
+    }
+
+    @Test
+    void oneDayFirstDateSettlesTheWholeColumn() {
+        importCsv("company,role,date\nAcme,Engineer,05/03/2024\nGlobex,Analyst,25/03/2024\n");
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService, times(2)).createApplication(any(), captor.capture());
+        assertThat(captor.getAllValues()).extracting(request -> request.getDateApplied().toLocalDate())
+                .containsExactly(LocalDate.of(2024, 3, 5), LocalDate.of(2024, 3, 25));
     }
 
     @ParameterizedTest
@@ -127,7 +188,13 @@ class CsvImportServiceTest {
             "declined, REJECTED",
             "saved, SAVED",
             "oa, OA",
-            "something else, APPLIED"
+            "something else, APPLIED",
+            "Rejected after interview, REJECTED",
+            "Not applied yet, SAVED",
+            "Wishlist, SAVED",
+            "Online Assessment, OA",
+            "2nd round, INTERVIEW",
+            "Ghosted, APPLIED"
     })
     void normalizesStatuses(String input, String expected) {
         assertThat(importedRow("company,role,status\nAcme,Engineer," + input + "\n").getStatus()).isEqualTo(expected);
@@ -167,8 +234,8 @@ class CsvImportServiceTest {
     }
 
     @Test
-    void reportsMissingRequiredColumnOnEveryRow() {
-        CsvImportResult result = importCsv("name,title\nAcme,Engineer\n");
+    void reportsAMissingRequiredColumnOnce() {
+        CsvImportResult result = importCsv("name,title\nAcme,Engineer\nGlobex,Analyst\n");
         assertThat(result.getSuccessCount()).isZero();
         assertThat(result.getErrorCount()).isEqualTo(1);
         verify(applicationService, never()).createApplication(any(), any());
@@ -205,10 +272,169 @@ class CsvImportServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"javascript:alert(1)", "data:text/html,x", "acme.test/jobs"})
-    void rejectsRowsWithNonHttpJobUrls(String url) {
-        CsvImportResult result = importCsv("company,role,job_url\nAcme,Engineer," + url + "\n");
-        assertThat(result.getSuccessCount()).isZero();
-        assertThat(result.getErrors().get(0).getMessage()).contains("Job URL");
+    @ValueSource(strings = {"javascript:alert(1)", "data:text/html,x", "Applied on LinkedIn"})
+    void keepsTheRowButNotTheLinkWhenItIsNotAWebAddress(String url) {
+        CsvImportResult result = importCsv("company,role,job_url\nAcme,Engineer,\"" + url + "\"\n");
+        assertThat(result.getSuccessCount()).isEqualTo(1);
+        assertThat(result.getWarnings()).hasSize(1);
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).createApplication(any(), captor.capture());
+        assertThat(captor.getValue().getJobUrl()).isNull();
+        assertThat(savedNotes()).containsExactly("Link: " + url);
+    }
+
+    @Test
+    void addsTheMissingStartOfALink() {
+        assertThat(importedRow("company,role,link\nAcme,Engineer,acme.test/jobs/1\n").getJobUrl())
+                .isEqualTo("https://acme.test/jobs/1");
+    }
+
+    @Test
+    void keepsEverythingThatHasNoFieldOfItsOwn() {
+        CreateApplicationRequest request = importedRow("""
+                Company Name,Job Title,Stage,Salary,Recruiter,Notes,Job Description
+                Acme,Engineer,Phone Screen,$120k,Sam Lee,"Call back, Friday",Build APIs
+                """);
+        assertThat(request.getStatus()).isEqualTo("INTERVIEW");
+        assertThat(request.getJobDescription()).isEqualTo("Build APIs");
+        assertThat(savedNotes()).containsExactly("Salary: $120k", "Recruiter: Sam Lee", "Call back, Friday", "Status: Phone Screen");
+    }
+
+    @Test
+    void findsTheHeadersUnderATitle() {
+        assertThat(importedRow("My job search,,\n,,\nEmployer,Position,City\nAcme,Engineer,Austin\n").getLocation())
+                .isEqualTo("Austin");
+    }
+
+    static Stream<byte[]> otherTextFiles() {
+        String text = "company\trole\tlocation\nAcme\tEngineer\tMontréal\n";
+        return Stream.of(text.getBytes(StandardCharsets.UTF_8),
+                ("\uFEFF" + text).getBytes(StandardCharsets.UTF_8),
+                ("\uFEFF" + text).getBytes(StandardCharsets.UTF_16LE),
+                text.replace('\t', ';').getBytes(Charset.forName("windows-1252")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("otherTextFiles")
+    void readsOtherSeparatorsAndEncodings(byte[] content) {
+        assertThat(service.importApplications(userId, file(content), null, null).getErrors()).isEmpty();
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).createApplication(any(), captor.capture());
+        assertThat(captor.getValue().getCompany()).isEqualTo("Acme");
+        assertThat(captor.getValue().getLocation()).isEqualTo("Montréal");
+    }
+
+    @Test
+    void skipsWhatTheUserAlreadyHas() {
+        ApplicationEntity existing = new ApplicationEntity();
+        existing.setCompany("Acme");
+        existing.setRole("Engineer");
+        existing.setDateApplied(OffsetDateTime.of(2024, 3, 5, 0, 0, 0, 0, ZoneOffset.UTC));
+        when(applications.findByUserId(userId)).thenReturn(List.of(existing));
+
+        CsvImportResult result = importCsv("""
+                company,role,date
+                ACME,Engineer,2024-03-05
+                Acme,Engineer,2024-09-01
+                """);
+        assertThat(result.getSkippedCount()).isEqualTo(1);
+        assertThat(result.getSuccessCount()).isEqualTo(1);
+    }
+
+    @Test
+    void theUserCanChooseWhereColumnsGo() throws Exception {
+        MockMultipartFile file = file("name,what,city,state,junk\nAcme,Engineer,Austin,TX,x\n".getBytes(StandardCharsets.UTF_8));
+        assertThat(service.preview(file, null).columns()).extracting(ImportPreview.Column::field)
+                .containsExactly(Field.NOTE, Field.NOTE, Field.LOCATION, Field.NOTE, Field.NOTE);
+
+        service.importApplications(userId, file, null,
+                List.of(Field.COMPANY, Field.ROLE, Field.LOCATION, Field.LOCATION, Field.SKIP));
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).createApplication(any(), captor.capture());
+        assertThat(captor.getValue().getLocation()).isEqualTo("Austin, TX");
+        verify(notes, never()).createNotes(any(), any(), any());
+    }
+
+    @Test
+    void refusesFilesWithTooManyRows() {
+        CsvImportResult result = importCsv("company,role\n" + "Acme,Engineer\n".repeat(5001));
+        assertThat(result.getErrors()).singleElement().extracting(ImportError::getMessage).asString().contains("5000 rows");
+        verify(applicationService, never()).createApplication(any(), any());
+    }
+
+    /** The parts of an Excel file that matter: two sheets, a real date, a checkbox and a link behind a cell. */
+    private static byte[] excel() throws IOException {
+        String ns = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""
+                + " xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+        String rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+        String rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                + "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+                + "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>"
+                + "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+                + "<Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>");
+        parts.put("_rels/.rels", rels + "<Relationship Id=\"rId1\" Type=\"" + rel + "officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
+        parts.put("xl/workbook.xml", "<workbook " + ns + "><sheets><sheet name=\"Ideas\" sheetId=\"1\" r:id=\"rId1\"/>"
+                + "<sheet name=\"Applications\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>");
+        parts.put("xl/_rels/workbook.xml.rels", rels
+                + "<Relationship Id=\"rId1\" Type=\"" + rel + "worksheet\" Target=\"worksheets/sheet1.xml\"/>"
+                + "<Relationship Id=\"rId2\" Type=\"" + rel + "worksheet\" Target=\"worksheets/sheet2.xml\"/>"
+                + "<Relationship Id=\"rId3\" Type=\"" + rel + "styles\" Target=\"styles.xml\"/></Relationships>");
+        parts.put("xl/styles.xml", "<styleSheet " + ns + "><cellXfs count=\"2\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/></cellXfs></styleSheet>");
+        parts.put("xl/worksheets/sheet1.xml", "<worksheet " + ns + "><sheetData><row r=\"1\">" + text("A1", "Learn Go")
+                + "</row></sheetData></worksheet>");
+        parts.put("xl/worksheets/sheet2.xml", "<worksheet " + ns + "><sheetData><row r=\"1\">" + text("A1", "Company")
+                + text("B1", "Role") + text("C1", "Date") + text("D1", "Referral") + text("E1", "Pay") + text("F1", "Follow up") + "</row><row r=\"3\">"
+                + text("A3", "Acme") + text("B3", "Engineer") + "<c r=\"C3\" s=\"1\"><v>45356</v></c>"
+                + "<c r=\"D3\" t=\"b\"><v>1</v></c><c r=\"E3\"><v>42.5</v></c>"
+                + "<c r=\"F3\" s=\"1\"><f>DATE(2024,3,6)</f><v>45357</v></c></row></sheetData>"
+                + "<hyperlinks><hyperlink ref=\"B3\" r:id=\"rId1\"/></hyperlinks></worksheet>");
+        parts.put("xl/worksheets/_rels/sheet2.xml.rels", rels + "<Relationship Id=\"rId1\" Type=\"" + rel
+                + "hyperlink\" Target=\"https://acme.test/jobs/1\" TargetMode=\"External\"/></Relationships>");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            for (Map.Entry<String, String> part : parts.entrySet()) {
+                zip.putNextEntry(new ZipEntry(part.getKey()));
+                zip.write(part.getValue().getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    private static String text(String cell, String text) {
+        return "<c r=\"" + cell + "\" t=\"inlineStr\"><is><t>" + text + "</t></is></c>";
+    }
+
+    @Test
+    void readsExcelFiles() throws Exception {
+        ImportPreview preview = service.preview(file(excel()), null);
+        assertThat(preview.sheets()).containsExactly("Ideas", "Applications");
+        assertThat(preview.sheet()).isEqualTo(1); // The one that looks like applications
+        assertThat(preview.rowCount()).isEqualTo(1);
+
+        CsvImportResult result = service.importApplications(userId, file(excel()), null, null);
+        assertThat(result.getErrors()).isEmpty();
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).createApplication(any(), captor.capture());
+        assertThat(captor.getValue().getDateApplied()).isEqualTo("2024-03-05T00:00:00Z");
+        assertThat(captor.getValue().getJobUrl()).isEqualTo("https://acme.test/jobs/1");
+        assertThat(savedNotes()).containsExactly("Referral: Yes", "Pay: 42.5", "Follow up: 2024-03-06");
+    }
+
+    @Test
+    void refusesAnExcelFileThatUnpacksToSomethingHuge() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry("xl/sharedStrings.xml"));
+            byte[] megabyte = new byte[1024 * 1024];
+            for (int i = 0; i < 61; i++) {
+                zip.write(megabyte);
+            }
+        }
+        assertThatThrownBy(() -> service.preview(file(bytes.toByteArray()), null))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("too large");
     }
 }
