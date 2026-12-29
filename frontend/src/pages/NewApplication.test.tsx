@@ -83,7 +83,7 @@ describe("NewApplication", () => {
     });
     post.mockResolvedValueOnce({ data: { id: "42" } });
     const form = renderPage();
-    await userEvent.click(screen.getByRole("button", { name: "Import from URL" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import a job" }));
     await userEvent.type(screen.getByPlaceholderText("https://example.com/jobs/123"), "https://jobs.test/1{Enter}");
     expect(await screen.findByDisplayValue("Java needed")).toBeInTheDocument();
     fireEvent.submit(form);
@@ -97,7 +97,10 @@ describe("NewApplication", () => {
     });
     renderPage({ prefillJob: { company: "Acme", role: "Engineer", location: "NYC", jobUrl: "https://short.test/1" } });
     expect(await screen.findByDisplayValue("Java needed")).toBeInTheDocument();
-    expect(post).toHaveBeenCalledWith("/apps/import", { externalSource: "https://short.test/1" });
+    expect(post).toHaveBeenCalledWith("/apps/import", {
+      externalSource: "https://short.test/1",
+      descriptionOnly: true,
+    });
     expect(screen.getByPlaceholderText("Job URL")).toHaveValue("https://acme.test/1");
     expect(screen.getByPlaceholderText("Role")).toHaveValue("Engineer");
   });
@@ -108,11 +111,23 @@ describe("NewApplication", () => {
     });
     renderPage();
     await userEvent.type(screen.getByPlaceholderText("Company"), "Acme");
-    await userEvent.click(screen.getByRole("button", { name: "Import from URL" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import a job" }));
     await userEvent.type(screen.getByPlaceholderText("https://example.com/jobs/123"), "https://jobs.test/1{Enter}");
     expect(await screen.findByText(/We couldn't read this job/)).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Job URL")).toHaveValue("https://jobs.test/1");
     expect(screen.getByPlaceholderText("Company")).toHaveValue("Acme");
+  });
+
+  it("fills in the form from a job's pasted text", async () => {
+    post.mockResolvedValue({
+      data: { company: "Acme", role: "Engineer", description: "Acme needs an engineer", confidence: 75, warnings: [] },
+    });
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "Import a job" }));
+    await userEvent.type(screen.getByLabelText("Or paste the job's text"), "Acme needs an engineer");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByDisplayValue("Engineer")).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith("/apps/import", { externalSource: "", text: "Acme needs an engineer" });
   });
 
   it("shows the server's error next to the field it belongs to", async () => {

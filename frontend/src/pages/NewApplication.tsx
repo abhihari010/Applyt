@@ -57,7 +57,10 @@ export default function NewApplication() {
     let current = true;
     setLoadingDescription(true);
     apiClient
-      .post<ImportedData>("/apps/import", { externalSource: job.jobUrl })
+      .post<ImportedData>("/apps/import", {
+        externalSource: job.jobUrl,
+        descriptionOnly: true,
+      })
       .then(({ data }) => {
         if (!current) return;
         setForm((form) => ({
@@ -147,7 +150,7 @@ export default function NewApplication() {
             className="btn-secondary"
           >
             <LinkIcon className="w-4 h-4" />
-            Import from URL
+            Import a job
           </button>
         }
       />
@@ -159,8 +162,8 @@ export default function NewApplication() {
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold text-brand-900">
                   {importedData.role
-                    ? "Auto-imported from URL"
-                    : "We couldn't read this job, so fill in what's missing"}
+                    ? "Filled in from the job posting"
+                    : "We couldn't read this job. Import it again with the job's text pasted in, or type it here"}
                 </p>
                 {importedData.role && (
                   <ConfidenceBadge confidence={importedData.confidence} />

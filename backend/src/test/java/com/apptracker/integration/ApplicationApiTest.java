@@ -3,6 +3,7 @@ package com.apptracker.integration;
 import com.apptracker.model.ApplicationEntity;
 import com.apptracker.model.Reminder;
 import com.apptracker.model.User;
+import com.apptracker.agent.JobReader.Facts;
 import com.apptracker.repository.NoteRepository;
 import com.apptracker.repository.ReminderRepository;
 import com.apptracker.service.R2StorageService;
@@ -42,6 +43,7 @@ class ApplicationApiTest extends IntegrationTestBase {
 
     @Autowired ReminderRepository reminders;
     @Autowired NoteRepository notes;
+    @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     private User user;
 
@@ -421,6 +423,37 @@ class ApplicationApiTest extends IntegrationTestBase {
     }
 
     // CSV import
+
+    @Test
+    void geminiReadsOnlySoManyImportsADayAndAFailureDoesNotStopTheImport() {
+        com.apptracker.agent.JobReader model = org.mockito.Mockito.mock(com.apptracker.agent.JobReader.class);
+        Facts facts = new Facts("Acme", "Engineer", "Austin");
+        org.mockito.Mockito.when(model.read(org.mockito.ArgumentMatchers.any())).thenReturn(facts);
+        var reader = new com.apptracker.service.JobTextReader(jdbc, model, 2);
+        String text = "Engineer at Acme in Austin";
+        assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
+        assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
+        assertThat(reader.read(user.getId(), text)).isEqualTo(Facts.NONE);
+        assertThat(reader.read(verifiedUser().getId(), text)).isEqualTo(facts); // Counted per user
+
+        jdbc.sql("UPDATE import_usage SET day = day - 1").update();
+        assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
+        org.mockito.Mockito.when(model.read(org.mockito.ArgumentMatchers.any())).thenThrow(new IllegalStateException());
+        assertThat(reader.read(user.getId(), text)).isEqualTo(Facts.NONE);
+        assertThat(jdbc.sql("SELECT count(*) FROM assistant_usage WHERE user_id = :id").param("id", user.getId())
+                .query(Integer.class).single()).isZero(); // Not one of their messages
+    }
+
+    @Test
+    void aRowCanBeFilledInAndImported() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "apps.csv", "text/csv",
+                "company,role\nAcme,\nGlobex,\n".getBytes(StandardCharsets.UTF_8));
+        mvc.perform(as(user, multipart("/api/applications/import/csv").file(file).param("fixes", "{\"2\": {\"role\": \"Engineer\"}}")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.successCount").value(1));
+        list("").andExpect(jsonPath("$.content[0].role").value("Engineer"));
+        mvc.perform(as(user, multipart("/api/applications/import/csv").file(file).param("fixes", "nope")))
+                .andExpect(status().isBadRequest());
+    }
 
     private ResultActions uploadCsv(String filename, String content) throws Exception {
         return mvc.perform(as(user, multipart("/api/applications/import/csv")
