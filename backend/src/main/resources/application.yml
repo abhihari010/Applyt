@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      # Without these Spring stops uploads at 1MB. The importer allows 5MB.
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${DATABASE_URL}
     username: ${DATABASE_USER}

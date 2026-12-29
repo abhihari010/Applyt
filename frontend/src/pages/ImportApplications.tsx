@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Upload,
   Download,
@@ -11,70 +12,152 @@ import {
 import api from "../api";
 import { AppShell, PageHeader } from "../components/AppShell";
 
+type RowMessage = { rowNumber: number; message: string };
+
 interface ImportResult {
   successCount: number;
   errorCount: number;
+  skippedCount: number;
   totalProcessed: number;
-  applications: any[];
-  errors: Array<{ rowNumber: number; message: string }>;
+  errors: RowMessage[];
+  warnings: RowMessage[];
 }
+
+interface Preview {
+  sheets: string[];
+  sheet: number;
+  rowCount: number;
+  columns: { name: string; field: string; samples: string[] }[];
+}
+
+const fields = [
+  ["COMPANY", "Company"],
+  ["ROLE", "Role"],
+  ["LOCATION", "Location"],
+  ["STATUS", "Status"],
+  ["DATE_APPLIED", "Date applied"],
+  ["PRIORITY", "Priority"],
+  ["JOB_URL", "Job link"],
+  ["JOB_DESCRIPTION", "Job description"],
+  ["NOTE", "Keep in the note"],
+  ["SKIP", "Don't import"],
+];
+
+const rows = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
+
+const RowMessages = ({
+  title,
+  messages,
+  className,
+}: {
+  title: string;
+  messages: RowMessage[];
+  className: string;
+}) => (
+  <div className="surface p-6">
+    <h3 className="mb-3 text-lg font-semibold text-neutral-950">
+      {title} ({messages.length})
+    </h3>
+    <div className="max-h-64 space-y-2 overflow-y-auto">
+      {messages.map((item, idx) => (
+        <div key={idx} className={`rounded border p-3 text-sm ${className}`}>
+          {item.rowNumber > 0 && (
+            <span className="font-semibold">Row {item.rowNumber}: </span>
+          )}
+          {item.message}
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
 export default function ImportApplications() {
   const [file, setFile] = useState<File | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [mapping, setMapping] = useState<string[]>([]);
+  const [busy, setBusy] = useState<"reading" | "importing" | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const qc = useQueryClient();
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0];
-    if (selectedFile) {
-      if (!selectedFile.name.toLowerCase().endsWith(".csv")) {
-        setError("Please select a CSV file");
-        setFile(null);
-        return;
-      }
-      if (selectedFile.size > 5 * 1024 * 1024) {
-        setError("File size must be less than 5MB");
-        setFile(null);
-        return;
-      }
-      setFile(selectedFile);
-      setError(null);
-      setResult(null);
+  const upload = (path: string, upload: File, extra: Record<string, string>) => {
+    const formData = new FormData();
+    formData.append("file", upload);
+    Object.entries(extra).forEach(([name, value]) => formData.append(name, value));
+    return api.post(`/applications/import/${path}`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  };
+
+  const clear = () => {
+    setFile(null);
+    setPreview(null);
+    setError(null);
+    setResult(null);
+  };
+
+  const readFile = async (selected: File, sheet?: number) => {
+    setPreview(null);
+    setResult(null);
+    setError(null);
+    if (!/\.(csv|tsv|txt|xlsx|xls)$/i.test(selected.name)) {
+      setFile(null);
+      setError("Please select a CSV or Excel file");
+      return;
+    }
+    if (selected.size > 5 * 1024 * 1024) {
+      setFile(null);
+      setError("File size must be less than 5MB");
+      return;
+    }
+    setFile(selected);
+    setBusy("reading");
+    try {
+      const { data } = await upload(
+        "preview",
+        selected,
+        sheet === undefined ? {} : { sheet: String(sheet) },
+      );
+      setPreview(data);
+      setMapping(data.columns.map((column: Preview["columns"][0]) => column.field));
+    } catch (err: any) {
+      setFile(null);
+      setError(
+        err.response?.data?.error ?? "We couldn't read this file. Please try again.",
+      );
+    } finally {
+      setBusy(null);
     }
   };
 
   const handleImport = async () => {
-    if (!file) return;
-
-    setImporting(true);
+    if (!file || !preview) return;
+    setBusy("importing");
     setError(null);
     setResult(null);
-
-    const formData = new FormData();
-    formData.append("file", file);
-
     try {
-      const response = await api.post("/applications/import/csv", formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
+      const response = await upload("csv", file, {
+        sheet: String(preview.sheet),
+        fields: mapping.join(","),
       });
-
       setResult(response.data);
     } catch (err: any) {
-      if (err.response?.data?.error) {
-        setError(err.response.data.error);
-      } else if (err.response?.data) {
+      if (err.response?.data?.errors) {
         setResult(err.response.data);
       } else {
-        setError("Failed to import CSV. Please try again.");
+        setError(
+          err.response?.data?.error ?? "Failed to import. Please try again.",
+        );
       }
     } finally {
-      setImporting(false);
+      setBusy(null);
+      qc.invalidateQueries({ queryKey: ["apps"] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
     }
   };
+
+  const missing = ["COMPANY", "ROLE"].filter((field) => !mapping.includes(field));
 
   const downloadTemplate = () => {
     const template = `company,role,location,date_applied,status,priority,job_url
@@ -96,80 +179,33 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
         <PageHeader
           eyebrow="Bulk capture"
           title="Import Applications"
-          description="Upload a CSV to bring your existing search history into the cockpit."
+          description="Upload a spreadsheet to bring your existing search history into the cockpit."
         />
 
         {/* Instructions Card */}
         <div className="surface mb-6 p-6">
           <h2 className="mb-3 flex items-center text-lg font-semibold text-neutral-950">
             <FileText className="w-5 h-5 mr-2" />
-            CSV Format Requirements
+            Use the spreadsheet you already have
           </h2>
-
-          <div className="space-y-4 text-sm">
-            <div>
-              <h3 className="mb-2 font-semibold text-brand-900">
-                Required Headers:
-              </h3>
-              <ul className="list-inside list-disc space-y-1 text-neutral-700">
-                <li>
-                  <strong>company</strong> - Company name
-                </li>
-                <li>
-                  <strong>role</strong> - Job title (also accepts: position,
-                  job_title, title)
-                </li>
-              </ul>
-            </div>
-
-            <div>
-              <h3 className="mb-2 font-semibold text-brand-900">
-                Optional Headers:
-              </h3>
-              <ul className="list-inside list-disc space-y-1 text-neutral-700">
-                <li>
-                  <strong>location</strong> - Job location (also accepts: city,
-                  loc)
-                </li>
-                <li>
-                  <strong>date_applied</strong> - Application date (also
-                  accepts: applied_date, date, applied)
-                  <br />
-                  <span className="text-xs ml-5">
-                    Formats: YYYY-MM-DD, MM/DD/YYYY, DD/MM/YYYY
-                  </span>
-                </li>
-                <li>
-                  <strong>status</strong> - Application status
-                  <br />
-                  <span className="text-xs ml-5">
-                    Values: APPLIED, INTERVIEW, OFFER, ACCEPTED, REJECTED,
-                    WITHDRAWN
-                  </span>
-                </li>
-                <li>
-                  <strong>priority</strong> - Application priority
-                  <br />
-                  <span className="text-xs ml-5">
-                    Values: LOW, MEDIUM, HIGH
-                  </span>
-                </li>
-                <li>
-                  <strong>job_url</strong> - Link to job posting (also accepts:
-                  url, link, job_link)
-                </li>
-              </ul>
-            </div>
-
-            <div className="border-t border-neutral-200 pt-2">
-              <p className="text-neutral-700">
-                <strong>Note:</strong> Headers are case-insensitive. If
-                date_applied is not provided, the current date will be used. If
-                status is not provided, it defaults to APPLIED. If priority is
-                not provided, it defaults to MEDIUM.
-              </p>
-            </div>
-          </div>
+          <ul className="list-inside list-disc space-y-1 text-sm text-neutral-700">
+            <li>
+              It needs a <strong>company</strong> and a <strong>role</strong>{" "}
+              for each row. Everything else is optional.
+            </li>
+            <li>
+              Column names don't have to match ours. You'll check where each one
+              goes before anything is saved.
+            </li>
+            <li>
+              Columns we don't have a place for, like salary or recruiter, are
+              kept in each application's note.
+            </li>
+            <li>
+              Applications you already have are skipped, so you can upload the
+              same file again.
+            </li>
+          </ul>
 
           <button
             onClick={downloadTemplate}
@@ -182,13 +218,18 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
 
         {/* Upload Section */}
         <div className="surface mb-6 p-6">
-          <h2 className="text-xl font-semibold mb-4">Upload CSV File</h2>
+          <h2 className="text-xl font-semibold mb-4">Upload your file</h2>
 
           <div className="space-y-4">
             <div>
               <label
                 htmlFor="csv-upload"
-                className="flex h-36 w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-neutral-300 bg-neutral-50/60 transition-colors hover:border-brand-500 hover:bg-brand-50"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!busy && e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]);
+                }}
+                className="flex h-36 w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-neutral-300 bg-neutral-50/60 transition-colors focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-600/20 hover:border-brand-500 hover:bg-brand-50"
               >
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                   <Upload className="mb-2 h-10 w-10 text-brand-700" />
@@ -205,15 +246,19 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
                     )}
                   </p>
                   <p className="mt-1 text-xs text-neutral-500">
-                    CSV file (max 5MB)
+                    CSV or Excel (.xlsx), up to 5MB
                   </p>
                 </div>
                 <input
                   id="csv-upload"
                   type="file"
-                  accept=".csv"
-                  onChange={handleFileChange}
-                  className="hidden"
+                  accept=".csv,.tsv,.txt,.xlsx"
+                  disabled={busy !== null}
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) readFile(e.target.files[0]);
+                    e.target.value = ""; // So choosing the same file again, once it's fixed, counts
+                  }}
+                  className="sr-only"
                 />
               </label>
             </div>
@@ -228,11 +273,9 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
                   </span>
                 </div>
                 <button
-                  onClick={() => {
-                    setFile(null);
-                    setError(null);
-                    setResult(null);
-                  }}
+                  onClick={clear}
+                  disabled={busy !== null}
+                  aria-label="Remove file"
                   className="icon-button text-neutral-500 hover:text-red-700"
                 >
                   <X className="w-5 h-5" />
@@ -240,13 +283,91 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
               </div>
             )}
 
-            <button
-              onClick={handleImport}
-              disabled={!file || importing}
-              className="btn-primary w-full"
-            >
-              {importing ? "Importing..." : "Import Applications"}
-            </button>
+            {busy === "reading" && (
+              <p role="status" className="text-sm text-neutral-600">
+                Reading your file...
+              </p>
+            )}
+
+            {preview && !result && (
+              <>
+                {preview.sheets.length > 1 && (
+                  <label className="block text-sm font-semibold text-neutral-700">
+                    Sheet
+                    <select
+                      value={preview.sheet}
+                      disabled={busy !== null}
+                      onChange={(e) => file && readFile(file, Number(e.target.value))}
+                      className="field mt-1"
+                    >
+                      {preview.sheets.map((name, index) => (
+                        <option key={index} value={index}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <div>
+                  <h3 className="font-semibold text-neutral-950">
+                    Check where each column goes
+                  </h3>
+                  <ul className="mt-2 divide-y divide-neutral-200">
+                    {preview.columns.map((column, index) => (
+                      <li
+                        key={index}
+                        className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-medium text-neutral-900">
+                            {column.name}
+                          </p>
+                          <p className="truncate text-xs text-neutral-500">
+                            {column.samples.join(" · ") || "Empty"}
+                          </p>
+                        </div>
+                        <select
+                          aria-label={`Where ${column.name} goes`}
+                          value={mapping[index]}
+                          disabled={busy !== null}
+                          onChange={(e) =>
+                            setMapping(
+                              mapping.map((field, i) =>
+                                i === index ? e.target.value : field,
+                              ),
+                            )
+                          }
+                          className="field sm:w-52 sm:shrink-0"
+                        >
+                          {fields.map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {missing.length > 0 && (
+                  <p className="text-sm text-red-700">
+                    Choose which column has the{" "}
+                    {missing.map((field) => field.toLowerCase()).join(" and the ")}.
+                  </p>
+                )}
+                <button
+                  onClick={handleImport}
+                  disabled={busy !== null || missing.length > 0 || preview.rowCount === 0}
+                  className="btn-primary w-full"
+                >
+                  {busy === "importing"
+                    ? "Importing..."
+                    : `Import ${rows(preview.rowCount)}`}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -272,12 +393,18 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
                 <CheckCircle className="w-6 h-6 text-green-600 mr-2" />
                 Import Summary
               </h2>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                 <div className="text-center">
                   <div className="metric-value text-green-700">
                     {result.successCount}
                   </div>
                   <div className="text-sm text-gray-600">Successful</div>
+                </div>
+                <div className="text-center">
+                  <div className="metric-value text-neutral-700">
+                    {result.skippedCount}
+                  </div>
+                  <div className="text-sm text-gray-600">Already had</div>
                 </div>
                 <div className="text-center">
                   <div className="metric-value text-red-700">
@@ -303,26 +430,19 @@ Amazon,Data Scientist,Remote,2024-01-25,REJECTED,LOW,https://amazon.jobs/en/jobs
               )}
             </div>
 
-            {/* Errors */}
-            {result.errors && result.errors.length > 0 && (
-              <div className="surface p-6">
-                <h3 className="text-lg font-semibold text-red-900 mb-3">
-                  Import Errors ({result.errors.length})
-                </h3>
-                <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {result.errors.map((err, idx) => (
-                    <div
-                      key={idx}
-                      className="bg-red-50 border border-red-200 rounded p-3 text-sm"
-                    >
-                      <span className="font-semibold text-red-900">
-                        Row {err.rowNumber}:
-                      </span>{" "}
-                      <span className="text-red-700">{err.message}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            {result.errors.length > 0 && (
+              <RowMessages
+                title="Not imported"
+                messages={result.errors}
+                className="border-red-200 bg-red-50 text-red-900"
+              />
+            )}
+            {result.warnings.length > 0 && (
+              <RowMessages
+                title="Imported, but check these"
+                messages={result.warnings}
+                className="border-yellow-200 bg-yellow-50 text-yellow-900"
+              />
             )}
           </div>
         )}

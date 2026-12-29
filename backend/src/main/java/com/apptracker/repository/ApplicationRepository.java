@@ -10,5 +10,7 @@ import java.util.UUID;
 
 public interface ApplicationRepository
         extends JpaRepository<ApplicationEntity, UUID>, JpaSpecificationExecutor<ApplicationEntity> {
+    java.util.List<ApplicationEntity> findByUserId(UUID userId);
+
     Page<ApplicationEntity> findByUserId(UUID userId, Pageable pageable);
 }

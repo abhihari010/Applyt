@@ -8,6 +8,27 @@ public class CsvImportResult {
     private List<ApplicationDTO> successfulImports = new ArrayList<>();
     private List<ImportError> errors = new ArrayList<>();
 
+    private final List<ImportError> warnings = new ArrayList<>();
+    private int skippedCount;
+
+    /** The row was saved, but something in it needs a look. */
+    public void addWarning(int rowNumber, String message) {
+        warnings.add(new ImportError(rowNumber, message));
+    }
+
+    public List<ImportError> getWarnings() {
+        return warnings;
+    }
+
+    /** The user already has this one. */
+    public void addSkipped() {
+        skippedCount++;
+    }
+
+    public int getSkippedCount() {
+        return skippedCount;
+    }
+
     public void addSuccess(ApplicationDTO app) {
         successfulImports.add(app);
     }
@@ -33,7 +54,7 @@ public class CsvImportResult {
     }
 
     public int getTotalProcessed() {
-        return successfulImports.size() + errors.size();
+        return successfulImports.size() + errors.size() + skippedCount;
     }
 
 }
