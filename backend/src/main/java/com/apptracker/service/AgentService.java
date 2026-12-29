@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -44,6 +45,10 @@ public class AgentService {
     /** The privacy policy states this, so change both together. */
     static final int KEEP_CHATS_DAYS = 90;
 
+    /** With the weekday, such as "Sunday, 2026-12-27T21:51:00-05:00", so the model need not work it out. */
+    private static final DateTimeFormatter NOW =
+            DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd'T'HH:mm:ssxxx", Locale.ENGLISH);
+
     private final Assistant assistant;
     private final PendingActionStore pendingActions;
     private final ApplicationService appService;
@@ -74,18 +79,35 @@ public class AgentService {
                 "proposedActions", proposed));
         // The model needs today's date, in the user's zone, to turn "next Monday" into a reminder time.
         String now = ZonedDateTime.now(zone).truncatedTo(ChronoUnit.MINUTES)
-                .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+                .format(NOW);
         ChatMemory conversation = loadConversation(userId, conversationId);
         String response;
         try {
             response = assistant.chat(conversation, userMessage, now, params);
+        } catch (RuntimeException e) {
+            response = answerAfterFailure(e, proposed);
         } finally {
             // The database keeps the conversation. Without this the assistant would hold every one in memory.
             assistant.evictChatMemory(conversation);
         }
-        // Only after a full answer, so a failed message leaves nothing behind.
+        // Not reached if the message failed with nothing to show, so that leaves nothing behind.
         save(userId, conversationId, userMessage, response);
         return new Reply(response, proposed);
+    }
+
+    /** Keeps proposals made before the failure, which the user could otherwise never confirm. */
+    private static String answerAfterFailure(RuntimeException e, List<PendingAction> proposed) {
+        // LangChain4j has no exception type for this, only the message.
+        boolean outOfRounds = e.getMessage() != null && e.getMessage().contains("maxToolCallingRoundTrips");
+        if (proposed.isEmpty() && !outOfRounds) {
+            throw e;
+        }
+        // No message or stack trace: they can contain what the user wrote.
+        logger.warn("Assistant stopped early: {} outOfRounds={} proposals={}", e.getClass().getSimpleName(),
+                outOfRounds, proposed.size());
+        return proposed.isEmpty()
+                ? "I couldn't work that out. Could you try again and be more specific?"
+                : "I ran into a problem before I could finish, but this is ready for you to check and confirm.";
     }
 
     private ChatMemory loadConversation(UUID userId, UUID conversationId) {

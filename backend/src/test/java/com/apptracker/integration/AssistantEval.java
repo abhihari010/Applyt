@@ -29,10 +29,12 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -209,10 +211,17 @@ class AssistantEval extends IntegrationTestBase {
 
         ZonedDateTime when = onlyProposal(reply, PendingAction.Type.CREATE_REMINDER, acme).remindAt()
                 .atZoneSameInstant(ZONE);
-        assertThat(when.getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
+        // The prompt says so: left to choose between two Mondays, the model thought for minutes and ran out of rounds.
+        assertThat(when.toLocalDate()).isEqualTo(LocalDate.now(ZONE).with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
         assertThat(when.toLocalTime()).isEqualTo(LocalTime.of(9, 0));
-        // "Next Monday" can fairly mean this coming one or the one after.
-        assertThat(when).isBefore(ZonedDateTime.now(ZONE).plusDays(15));
+    }
+
+    @Test
+    void asksWhenADetailIsMissing() {
+        AgentService.Reply reply = ask("Set a reminder to follow up with Acme Robotics");
+
+        assertThat(reply.pendingActions()).as("proposals before knowing when").isEmpty();
+        assertThat(reply.response()).contains("?");
     }
 
     @Test
