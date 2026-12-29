@@ -374,7 +374,7 @@ export const billingApi = {
 
 export interface Fit {
   summary: string;
-  matches: { requirement: string; evidence: string[] }[];
+  matches: { requirement: string; reason: string; evidence: string[] }[];
   unconfirmed: { requirement: string; reason: string }[];
   gaps: string[];
   optionalGaps: string[];

@@ -6,8 +6,8 @@ import java.util.List;
 public record CheckedFit(String summary, List<Match> matches, List<Unconfirmed> unconfirmed, List<String> gaps,
         List<String> optionalGaps, List<Rewrite> rewrites) {
 
-    /** evidence: lines of the resume. */
-    public record Match(String requirement, List<String> evidence) {
+    /** reason: why it matches, in Gemini's words. evidence: the lines of the resume it's about, unchanged. */
+    public record Match(String requirement, String reason, List<String> evidence) {
     }
 
     public record Rewrite(String original, String suggestion, String reason) {

@@ -68,7 +68,7 @@ class FitApiTest extends IntegrationTestBase {
                    {"lines": [2], "suggestion": "Built payment APIs in Java on AWS", "reason": "Cloud."},
                    {"lines": [9], "suggestion": "Won two awards", "reason": "Invented."}]}
                 """), answer("""
-                {"matches": [{"number": 3, "reason": "This shows leading, not Python."}], "rewrites": [2], "summary": "A good fit."}"""));
+                {"matches": [{"number": 1, "shown": true, "reason": "You built payment APIs in Java."}, {"number": 3, "shown": false, "reason": "This shows leading, not Python."}], "rewrites": [2], "summary": "A good fit."}"""));
     }
 
     private static ChatResponse answer(String text) {
@@ -103,6 +103,7 @@ class FitApiTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.result.summary").value("A good fit."))
                 .andExpect(jsonPath("$.result.matches.length()").value(1))
                 .andExpect(jsonPath("$.result.matches[0].requirement").value("Java"))
+                .andExpect(jsonPath("$.result.matches[0].reason").value("You built payment APIs in Java."))
                 .andExpect(jsonPath("$.result.matches[0].evidence[0]").value("Built payment APIs in Java, serving 2M users"))
                 .andExpect(jsonPath("$.result.unconfirmed[0].requirement").value("Kubernetes"))
                 .andExpect(jsonPath("$.result.unconfirmed[0].reason").value(org.hamcrest.Matchers.startsWith("We couldn't find")))

@@ -142,7 +142,8 @@ public class FitService {
         int saved;
         try {
             CheckedFit fit = checker.check(application.getRole(), application.getCompany(), jobDescription,
-                    Fit.numbered(resume.content())).checkedAgainst(resume.content(), checker);
+                    Fit.numbered(resume.content())).checkedAgainst(resume.content(), claims -> checker.review(
+                            application.getRole(), application.getCompany(), jobDescription, claims));
             // Not saved if the description changed or the resume was deleted while the model was answering.
             saved = jdbc.sql("""
                     UPDATE job_fits SET result = CAST(:result AS jsonb), resume_updated_at = :resumeUpdatedAt

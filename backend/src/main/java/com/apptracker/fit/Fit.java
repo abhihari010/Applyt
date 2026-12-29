@@ -5,26 +5,30 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import dev.langchain4j.model.output.structured.Description;
 
 /** How a resume compares to a job. The model fills this in, so the descriptions are instructions to it. */
 public record Fit(
-        @Description("Requirements of the job that the resume shows") List<Match> matches,
+        @Description("Requirements and technologies of the job that the resume shows") List<Match> matches,
         @Description("Required things that the resume does not show, a few words each") List<String> gaps,
-        @Description("Nice-to-have or preferred things that the resume does not show, a few words each") List<String> optionalGaps,
+        @Description("Nice-to-have things, and technologies the job uses but doesn't require, that the resume does not show, a few words each. Never an alternative to something the resume shows, as Rust is in 'Java or Rust' for someone who knows Java") List<String> optionalGaps,
         @Description("At most 4 resume lines worth rewording for this job. Only lines about something the person did or knows, never lines that say what they lack") List<Rewrite> rewrites) {
 
     private static final String NOT_FOUND = "We couldn't find a line on your resume that shows this.";
     private static final String NOTHING_FOUND = "We couldn't find anything on your resume that shows what this job asks for.";
+    private static final String NOT_JUDGED = "We couldn't tell if your resume shows this.";
     private static final String MENTIONED = "Your resume mentions this, but we couldn't tell if it shows what the job asks for.";
 
     public record Match(
             @Description("The job's requirement, in a few words") String requirement,
-            @Description("The numbers of the resume lines that show it") List<Integer> lines) {
+            @Description("The numbers of the resume lines that show it best, at most 3") List<Integer> lines) {
 
         public Match {
             lines = orEmpty(lines);
@@ -51,9 +55,9 @@ public record Fit(
 
     /** What a second look rejected, and a summary of what was left. */
     public record Review(
-            @Description("The matches whose quotes do not show the requirement") List<Rejected> matches,
+            @Description("One verdict for each match") List<Verdict> matches,
             @Description("The numbers of the reworded lines that claim something the original doesn't") List<Integer> rewrites,
-            @Description("Two sentences at most, speaking to the person as 'you': how well the resume fits, and what matters most to fix. Counts rejected matches as not shown") String summary) {
+            @Description("Two sentences at most, speaking to the person as 'you': how well the resume fits, and what matters most to fix. Counts matches whose quotes don't show the requirement as not shown") String summary) {
 
         public Review {
             matches = orEmpty(matches);
@@ -61,9 +65,10 @@ public record Fit(
         }
     }
 
-    public record Rejected(
-            @Description("The match's number") int number,
-            @Description("What the quotes don't show, in one short sentence, speaking to the person as 'you'") String reason) {
+    public record Verdict(
+            @JsonProperty(required = true) @Description("The match's number") int number,
+            @JsonProperty(required = true) @Description("Whether the quotes show the requirement") boolean shown,
+            @JsonProperty(required = true) @Description("One short sentence, speaking to the person as 'you': what in the quotes shows it, or what they don't show") String reason) {
     }
 
     /** The resume as the model sees it, so it can point to a line instead of copying it. */
@@ -74,22 +79,22 @@ public record Fit(
     }
 
     /**
-     * Swaps line numbers for the lines themselves. Keeps a match only if it has lines and a second look agrees
-     * that they show the requirement. The others are listed as unconfirmed, with the reason. Rewrites are dropped
+     * Swaps line numbers for the lines themselves. Keeps a match only if it has lines and a second look says
+     * that they show the requirement, and why. The others are listed as unconfirmed, with the reason. Rewrites are dropped
      * if they change nothing or claim more than the original did. A gap that the resume names is unconfirmed, not missing.
      */
-    CheckedFit checkedAgainst(String resume, FitChecker checker) {
+    public CheckedFit checkedAgainst(String resume, Function<String, Review> reviewer) {
         List<String> lines = lines(resume);
         String words = words(resume);
         // The same order and size as matches, so a number means the same match everywhere.
         List<CheckedFit.Match> quoted = matches.stream()
-                .map(match -> new CheckedFit.Match(match.requirement(), quotes(lines, match.lines()))).toList();
+                .map(match -> new CheckedFit.Match(match.requirement(), null, quotes(lines, match.lines()))).toList();
         List<CheckedFit.Rewrite> reworded = rewrites.stream()
                 .map(rewrite -> new CheckedFit.Rewrite(String.join(" ", quotes(lines, rewrite.lines())),
                         rewrite.suggestion(), rewrite.reason()))
                 .filter(rewrite -> !rewrite.original().isEmpty() && changesWords(rewrite)).toList();
         List<String> missing = gaps.stream().filter(gap -> !isIn(words, gap)).toList();
-        Review review = review(quoted, reworded, missing, checker);
+        Review review = review(quoted, reworded, missing, reviewer);
 
         List<CheckedFit.Match> confirmed = new ArrayList<>();
         List<CheckedFit.Unconfirmed> unconfirmed = new ArrayList<>();
@@ -100,9 +105,13 @@ public record Fit(
                 unconfirmed.add(new CheckedFit.Unconfirmed(match.requirement(), NOT_FOUND));
                 continue;
             }
-            review.matches().stream().filter(rejected -> rejected.number() == number).findFirst().ifPresentOrElse(
-                    rejected -> unconfirmed.add(new CheckedFit.Unconfirmed(match.requirement(), rejected.reason())),
-                    () -> confirmed.add(match));
+            Verdict verdict = review.matches().stream().filter(v -> v.number() == number).findFirst()
+                    .orElse(new Verdict(number, false, NOT_JUDGED));
+            if (verdict.shown()) {
+                confirmed.add(new CheckedFit.Match(match.requirement(), verdict.reason(), match.evidence()));
+            } else {
+                unconfirmed.add(new CheckedFit.Unconfirmed(match.requirement(), verdict.reason()));
+            }
         }
         Stream.concat(gaps.stream(), optionalGaps.stream()).filter(gap -> isIn(words, gap)).distinct()
                 .forEach(gap -> unconfirmed.add(new CheckedFit.Unconfirmed(gap, MENTIONED)));
@@ -117,7 +126,7 @@ public record Fit(
     }
 
     private static Review review(List<CheckedFit.Match> quoted, List<CheckedFit.Rewrite> reworded,
-            List<String> missing, FitChecker checker) {
+            List<String> missing, Function<String, Review> reviewer) {
         StringBuilder text = new StringBuilder("MATCHES\n");
         for (int i = 0; i < quoted.size(); i++) {
             if (!quoted.get(i).evidence().isEmpty()) {
@@ -136,7 +145,7 @@ public record Fit(
                 .forEach(match -> text.append("- ").append(match.requirement()).append("\n"));
         missing.forEach(gap -> text.append("- ").append(gap).append("\n"));
         boolean nothingToReview = reworded.isEmpty() && quoted.stream().allMatch(match -> match.evidence().isEmpty());
-        return nothingToReview ? new Review(null, null, NOTHING_FOUND) : checker.review(text.toString());
+        return nothingToReview ? new Review(null, null, NOTHING_FOUND) : reviewer.apply(text.toString());
     }
 
     private static <T> List<T> orEmpty(List<T> list) {
@@ -172,7 +181,7 @@ public record Fit(
     }
 
     /**
-     * After a split word, after a comma, or starting in lowercase. Not for a bullet (Word uses "o" for some), an
+     * After a split word, a comma or a word that can't end a line, in the middle of a list, or starting in lowercase. Not for a bullet (Word uses "o" for some), an
      * email or a link. The length stops a resume written all in lowercase from becoming one line.
      */
     private static boolean continues(String above, String line) {
@@ -180,7 +189,11 @@ public record Fit(
             return false;
         }
         return above.matches(".*\\p{L}[-\u2010\u00AD]") && Character.isLetter(line.charAt(0)) || above.endsWith(",")
-                || Character.isLowerCase(line.charAt(0)) && !line.split("\\s", 2)[0].matches(".*[@/.].+");
+                || Character.isLowerCase(line.charAt(0)) && !line.split("\\s", 2)[0].matches(".*[@/.].+")
+                || above.matches(".*\\s(a|an|the|and|or|of|to|for|in|on|at|by|with|from|over)")
+                // "…, Database" then "Management Systems, …". Only after a long line, since a short one wasn't wrapped.
+                || above.length() >= 80 && above.matches(".*,.*,\\s*[^\\s,.;:]+(\\s[^\\s,.;:]+){0,2}")
+                        && line.matches("[^,.;:]{1,40},.*");
     }
 
     /** The lines with these numbers, in the resume's order and without their bullets. Skips numbers that don't exist. */
