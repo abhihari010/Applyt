@@ -39,12 +39,18 @@ public class AttachmentService {
             throw new BadRequestException("File type not allowed. Allowed types: PDF, DOC, DOCX, TXT, images");
         }
 
+        if (request.getSizeBytes() == null || request.getSizeBytes() < 0) {
+            throw new BadRequestException("File size is required");
+        }
+
         if (request.getSizeBytes() > R2StorageService.MAX_FILE_SIZE) {
             throw new BadRequestException("File too large. Maximum size is 10MB");
         }
+        checkRoomForOneMore(appId);
 
         R2StorageService.PresignedUploadUrl presigned = r2StorageService.generatePresignedUploadUrl(
-                userId, appId, request.getFileName(), request.getContentType());
+                userId, appId, request.getFileName(), request.getContentType(),
+                request.getSizeBytes());
 
         return new PresignResponse(presigned.getUploadUrl(), presigned.getObjectKey(), presigned.getExpiresAt());
     }
@@ -62,12 +68,22 @@ public class AttachmentService {
             throw new BadRequestException("Invalid object key");
         }
 
+        long size = r2StorageService.uploadedSize(key);
+        if (size > R2StorageService.MAX_FILE_SIZE) {
+            r2StorageService.deleteObject(key);
+            throw new BadRequestException("File too large. Maximum size is 10MB");
+        }
+
+        // Locked so uploads finishing at the same moment can't pass the limit together.
+        attachmentRepository.lockApplication(appId);
+        checkRoomForOneMore(appId);
+
         Attachment attachment = new Attachment();
         attachment.setApplicationId(appId);
         attachment.setObjectKey(request.getObjectKey());
         attachment.setFileName(request.getFileName());
         attachment.setContentType(request.getContentType());
-        attachment.setSizeBytes(request.getSizeBytes());
+        attachment.setSizeBytes(size);
 
         Attachment saved = attachmentRepository.save(attachment);
 
@@ -79,6 +95,13 @@ public class AttachmentService {
         activityRepository.save(activity);
 
         return saved;
+    }
+
+    private void checkRoomForOneMore(UUID appId) {
+        if (attachmentRepository.countByApplicationId(appId) >= R2StorageService.MAX_FILES_PER_APPLICATION) {
+            throw new BadRequestException("An application can have up to "
+                    + R2StorageService.MAX_FILES_PER_APPLICATION + " files. Delete one to add another");
+        }
     }
 
     public List<Attachment> getAttachments(UUID userId, UUID appId) {

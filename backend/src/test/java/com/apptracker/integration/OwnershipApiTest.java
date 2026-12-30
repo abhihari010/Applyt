@@ -20,6 +20,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -133,7 +134,7 @@ class OwnershipApiTest extends IntegrationTestBase {
         assertThat(contacts.count()).isEqualTo(contactsBefore);
         assertThat(reminders.count()).isEqualTo(remindersBefore);
         assertThat(attachments.count()).isEqualTo(attachmentsBefore);
-        verify(r2, never()).generatePresignedUploadUrl(any(), any(), any(), any());
+        verify(r2, never()).generatePresignedUploadUrl(any(), any(), any(), any(), anyLong());
     }
 
     @Test

@@ -13,6 +13,11 @@ import java.util.UUID;
 public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
     List<Attachment> findByApplicationIdOrderByUploadedAtDesc(UUID applicationId);
 
+    long countByApplicationId(UUID applicationId);
+
+    @Query(value = "SELECT 1 FROM applications WHERE id = :applicationId FOR UPDATE", nativeQuery = true)
+    Integer lockApplication(@Param("applicationId") UUID applicationId);
+
     @Query("SELECT a FROM Attachment a WHERE a.applicationId IN " +
            "(SELECT app.id FROM ApplicationEntity app WHERE app.userId = :userId)")
     List<Attachment> findAllByUserId(@Param("userId") UUID userId);
