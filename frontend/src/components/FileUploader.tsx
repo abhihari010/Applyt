@@ -2,13 +2,18 @@ import { useState } from "react";
 import { Upload, X, File, Loader2 } from "lucide-react";
 import api from "../api";
 
+export const MAX_FILES = 10;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
 interface FileUploaderProps {
   applicationId: string;
+  fileCount: number;
   onUploadComplete?: () => void;
 }
 
 export default function FileUploader({
   applicationId,
+  fileCount,
   onUploadComplete,
 }: FileUploaderProps) {
   const [uploading, setUploading] = useState(false);
@@ -17,7 +22,11 @@ export default function FileUploader({
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
+    e.target.value = ""; // So picking the same file again still counts as a change
+    if (file && file.size > MAX_FILE_BYTES) {
+      setSelectedFile(null);
+      setError("That file is too large. The limit is 10 MB.");
+    } else if (file) {
       setSelectedFile(file);
       setError(null);
     }
@@ -62,12 +71,23 @@ export default function FileUploader({
 
       setSelectedFile(null);
       onUploadComplete?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload file");
+    } catch (err: any) {
+      setError(
+        err.response?.data?.message || err.message || "Failed to upload file",
+      );
     } finally {
       setUploading(false);
     }
   };
+
+  if (fileCount >= MAX_FILES) {
+    return (
+      <p className="text-sm text-gray-600">
+        This application has {fileCount} files, and the limit is {MAX_FILES}.
+        Delete one to add another.
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -114,6 +134,10 @@ export default function FileUploader({
           </button>
         )}
       </div>
+
+      <p className="text-xs text-gray-500">
+        {fileCount} of {MAX_FILES} files. Up to 10 MB each.
+      </p>
 
       {error && (
         <div className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">

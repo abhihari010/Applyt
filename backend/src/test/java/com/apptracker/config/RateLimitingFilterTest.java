@@ -34,6 +34,7 @@ class RateLimitingFilterTest {
             "/api/forgot-password/request, 3",
             "/api/forgot-password/reset, 3",
             "/api/agent/chat, 10",
+            "/api/apps/import, 10",
             "/api/auth/logi%6E, 5"
     })
     void allowsUpToTheLimitThenReturns429(String uri, int limit) throws Exception {

@@ -63,7 +63,9 @@ export default function ImportJobModal({
       handleClose();
     } catch (err: any) {
       console.error("Import error:", err);
-      if (err.response?.data?.message) {
+      if (err.response?.status === 429) {
+        setError("That's a lot of imports at once. Wait a minute and try again.");
+      } else if (err.response?.data?.message) {
         setError(err.response.data.message);
       } else if (err.message) {
         setError(err.message);

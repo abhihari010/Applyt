@@ -2,6 +2,8 @@ package com.apptracker.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import com.apptracker.exception.BadRequestException;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -29,7 +31,8 @@ public class R2StorageService {
         this.s3Client = s3Client;
     }
 
-    public PresignedUploadUrl generatePresignedUploadUrl(UUID userId, UUID appId, String fileName, String contentType) {
+    public PresignedUploadUrl generatePresignedUploadUrl(UUID userId, UUID appId, String fileName, String contentType,
+            long sizeBytes) {
         // Generate safe object key
         String sanitizedFileName = sanitizeFileName(fileName);
         String objectKey = String.format("users/%s/apps/%s/%s_%s",
@@ -38,6 +41,7 @@ public class R2StorageService {
         PutObjectRequest putObjectRequest = PutObjectRequest.builder()
                 .bucket(bucket)
                 .key(objectKey)
+                .contentLength(sizeBytes) // Signed, so storage refuses a file of any other size
                 .build();
 
         PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
@@ -67,6 +71,15 @@ public class R2StorageService {
         PresignedGetObjectRequest presignedRequest = s3Presigner.presignGetObject(presignRequest);
 
         return presignedRequest.url().toString();
+    }
+
+    /** The size of a file that was uploaded, from storage rather than from the browser. */
+    public long uploadedSize(String objectKey) {
+        try {
+            return s3Client.headObject(request -> request.bucket(bucket).key(objectKey)).contentLength();
+        } catch (NoSuchKeyException e) {
+            throw new BadRequestException("The file didn't finish uploading. Please try again");
+        }
     }
 
     public void deleteObject(String objectKey) {
@@ -120,4 +133,5 @@ public class R2StorageService {
     }
 
     public static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+    public static final int MAX_FILES_PER_APPLICATION = 10;
 }

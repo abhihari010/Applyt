@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Download, Trash2 } from "lucide-react";
 import { format } from "date-fns";
-import api, { attachmentsApi } from "../../api";
+import { attachmentsApi } from "../../api";
 import FileUploader from "../FileUploader";
 import { useBulkDelete } from "../../hooks/useBulkDelete";
 
@@ -38,11 +38,9 @@ export default function AttachmentsTab({
       }),
   });
 
-  const downloadAttachment = async (attachmentId: number, fileName: string) => {
+  const downloadAttachment = async (attachmentId: string) => {
     try {
-      const response = await api.get(
-        `/apps/${applicationId}/attachments/${attachmentId}/download`
-      );
+      const response = await attachmentsApi.getDownloadUrl(attachmentId);
       const downloadUrl = response.data.downloadUrl;
       window.open(downloadUrl, "_blank");
     } catch (error) {
@@ -54,6 +52,7 @@ export default function AttachmentsTab({
     <div className="space-y-4">
       <FileUploader
         applicationId={applicationId}
+        fileCount={attachments.length}
         onUploadComplete={() =>
           queryClient.invalidateQueries({
             queryKey: ["attachments", applicationId],
@@ -83,9 +82,8 @@ export default function AttachmentsTab({
             </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={() =>
-                  downloadAttachment(attachment.id, attachment.fileName)
-                }
+                onClick={() => downloadAttachment(attachment.id)}
+                aria-label={`Download ${attachment.fileName}`}
                 className="p-2 text-indigo-600 hover:bg-indigo-50 rounded"
               >
                 <Download className="h-4 w-4" />

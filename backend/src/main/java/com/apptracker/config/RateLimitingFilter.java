@@ -30,6 +30,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     private static final String AGENT_CHAT = "/api/agent/chat";
     // Stands for every application's check, so they share one limit.
     private static final String FIT_CHECK = "/api/apps/{id}/fit";
+    private static final String JOB_IMPORT = "/api/apps/import";
 
     // Store buckets per IP address, or per user for the assistant
     private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
@@ -79,7 +80,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                 uri.startsWith("/api/auth/resend-verification-email") ||
                 uri.startsWith("/api/forgot-password") ||
                 uri.startsWith(AGENT_CHAT) ||
-                uri.equals(FIT_CHECK);
+                uri.equals(FIT_CHECK) ||
+                uri.equals(JOB_IMPORT);
     }
 
     /**
@@ -113,7 +115,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             // AssistantUsage holds the monthly limit.
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         } else {
-            // Default, and resume match: 10 requests per minute
+            // Default, resume match and job imports: 10 requests per minute
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         }
 
@@ -123,13 +125,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Who the limit applies to. The assistant costs money per user, so it counts by user: people sharing
+     * Who the limit applies to. The assistant and imports count by user: people sharing
      * an IP don't use up each other's messages, and changing IP doesn't reset the count.
      * JwtAuthFilter must run first.
      */
     private String getClientKey(HttpServletRequest request, String uri) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if ((uri.startsWith(AGENT_CHAT) || uri.equals(FIT_CHECK)) && auth != null) {
+        if ((uri.startsWith(AGENT_CHAT) || uri.equals(FIT_CHECK) || uri.equals(JOB_IMPORT)) && auth != null) {
             return "user:" + auth.getPrincipal();
         }
         return getClientIp(request);

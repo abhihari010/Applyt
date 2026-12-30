@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -355,7 +356,8 @@ class ApplicationApiTest extends IntegrationTestBase {
     @Test
     void presignReturnsTheUploadUrlForAnAllowedFile() throws Exception {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
-        when(r2.generatePresignedUploadUrl(eq(user.getId()), eq(app.getId()), eq("cv.pdf"), eq("application/pdf")))
+        when(r2.generatePresignedUploadUrl(eq(user.getId()), eq(app.getId()), eq("cv.pdf"), eq("application/pdf"),
+                eq(1024L)))
                 .thenReturn(new R2StorageService.PresignedUploadUrl("https://r2.test/upload", "key", 123L));
 
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")), presignBody("application/pdf", 1024)))
@@ -370,13 +372,13 @@ class ApplicationApiTest extends IntegrationTestBase {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")), presignBody(contentType, 1024)))
                 .andExpect(status().isBadRequest());
-        verify(r2, never()).generatePresignedUploadUrl(any(), any(), any(), any());
+        verify(r2, never()).generatePresignedUploadUrl(any(), any(), any(), any(), anyLong());
     }
 
     @Test
     void presignEnforcesTheSizeLimitBoundary() throws Exception {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
-        when(r2.generatePresignedUploadUrl(any(), any(), any(), any()))
+        when(r2.generatePresignedUploadUrl(any(), any(), any(), any(), anyLong()))
                 .thenReturn(new R2StorageService.PresignedUploadUrl("u", "k", 1L));
 
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")),
@@ -384,6 +386,72 @@ class ApplicationApiTest extends IntegrationTestBase {
                 .andExpect(status().isOk());
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")),
                 presignBody("application/pdf", R2StorageService.MAX_FILE_SIZE + 1)))
+                .andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions confirm(ApplicationEntity app, int n) throws Exception {
+        return mvc.perform(withJson(as(user, post(base(app) + "/attachments/confirm")), Map.of(
+                "objectKey", "users/" + user.getId() + "/apps/" + app.getId() + "/" + n + "_cv.pdf",
+                "fileName", "cv.pdf", "contentType", "application/pdf", "sizeBytes", 1024)));
+    }
+
+    @Test
+    void anApplicationHoldsTenFilesUntilOneIsDeleted() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        when(r2.generatePresignedUploadUrl(any(), any(), any(), any(), anyLong()))
+                .thenReturn(new R2StorageService.PresignedUploadUrl("u", "k", 1L));
+        String id = null;
+        for (int i = 0; i < 10; i++) {
+            id = json.readTree(confirm(app, i).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString()).get("id").asText();
+        }
+        var presign = withJson(as(user, post(base(app) + "/attachments/presign")), presignBody("application/pdf", 1));
+        mvc.perform(presign).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("An application can have up to 10 files. Delete one to add another"));
+        confirm(app, 10).andExpect(status().isBadRequest());
+
+        ApplicationEntity other = app("Globex", "Engineer", ApplicationEntity.Status.APPLIED);
+        confirm(other, 0).andExpect(status().isOk());
+
+        mvc.perform(as(user, delete(base(app) + "/attachments/" + id))).andExpect(status().isNoContent());
+        mvc.perform(presign).andExpect(status().isOk());
+        confirm(app, 10).andExpect(status().isOk());
+    }
+
+    @Test
+    void uploadsFinishingTogetherCannotPassTheLimit() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        for (int i = 0; i < 9; i++) {
+            confirm(app, i).andExpect(status().isOk());
+        }
+        java.util.stream.IntStream.range(9, 17).parallel().forEach(i -> {
+            try {
+                confirm(app, i);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        mvc.perform(as(user, get(base(app) + "/attachments"))).andExpect(jsonPath("$.length()").value(10));
+    }
+
+    @Test
+    void anUploadLargerThanItClaimedIsDeleted() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        when(r2.uploadedSize(any())).thenReturn(R2StorageService.MAX_FILE_SIZE + 1);
+        confirm(app, 1).andExpect(status().isBadRequest());
+        verify(r2).deleteObject("users/" + user.getId() + "/apps/" + app.getId() + "/1_cv.pdf");
+        mvc.perform(as(user, get(base(app) + "/attachments"))).andExpect(jsonPath("$.length()").value(0));
+
+        when(r2.uploadedSize(any())).thenReturn(2048L);
+        confirm(app, 2).andExpect(status().isOk()).andExpect(jsonPath("$.sizeBytes").value(2048));
+    }
+
+    @Test
+    void presignNeedsAFileSize() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")),
+                Map.of("fileName", "cv.pdf", "contentType", "application/pdf"))).andExpect(status().isBadRequest());
+        mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")), presignBody("application/pdf", -1)))
                 .andExpect(status().isBadRequest());
     }
 
