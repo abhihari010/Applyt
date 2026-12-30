@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -36,10 +37,13 @@ public class JobTextReader {
         this.dailyLimit = dailyLimit;
     }
 
-    /** What the text says. Anything it doesn't say, or that Gemini couldn't tell us, is empty. */
-    public Facts read(UUID userId, String text) {
-        if (text.length() < 20 || !count(userId)) {
-            return Facts.NONE;
+    /** What the text says. Anything it doesn't say, or that Gemini couldn't tell us, is blank. Empty at the daily limit. */
+    public Optional<Facts> read(UUID userId, String text) {
+        if (text.length() < 20) {
+            return Optional.of(Facts.NONE);
+        }
+        if (!count(userId)) {
+            return Optional.empty();
         }
         String sent = text.length() > MAX_SENT ? text.substring(0, MAX_SENT) : text;
         try {
@@ -49,11 +53,11 @@ public class JobTextReader {
                     .anyMatch(answer -> !firstLine(answer).equals(Objects.toString(answer, "").strip()))) {
                 facts = reader.read(sent);
             }
-            return checked(facts, sent);
+            return Optional.of(checked(facts, sent));
         } catch (RuntimeException e) {
             // Only the type: the message can quote what the user pasted.
             logger.warn("Reading a job failed: {}", e.getClass().getSimpleName());
-            return Facts.NONE;
+            return Optional.of(Facts.NONE);
         }
     }
 

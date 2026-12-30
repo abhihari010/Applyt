@@ -260,6 +260,13 @@ describe("NewApplication", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("says why less was filled in at the daily limit", async () => {
+    renderPage();
+    await importJob(TEXT, "Acme", { description: "Acme needs an engineer", confidence: 0, warnings: ["You've reached today's limit."] });
+    expect(screen.getByText("You've reached today's limit.")).toBeInTheDocument();
+    expect(screen.getByText(/Type in the details we couldn't find/)).toBeInTheDocument();
+  });
+
   it("shows the server's error next to the field it belongs to", async () => {
     post.mockRejectedValue({
       response: { data: { errors: { jobUrl: "Job URL must start with http:// or https://" } } },

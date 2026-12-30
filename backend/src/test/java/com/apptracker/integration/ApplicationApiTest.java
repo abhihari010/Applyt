@@ -499,18 +499,18 @@ class ApplicationApiTest extends IntegrationTestBase {
         org.mockito.Mockito.when(model.read(org.mockito.ArgumentMatchers.any())).thenReturn(facts);
         var reader = new com.apptracker.service.JobTextReader(jdbc, model, 2);
         String text = "Engineer at Acme in Austin";
-        assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
+        assertThat(reader.read(user.getId(), text)).contains(facts);
         // An answer that runs on is asked for once more.
         org.mockito.Mockito.when(model.read(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new Facts("Acme", "", "Austin\nAbout the job"), facts);
-        assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
-        assertThat(reader.read(user.getId(), text)).isEqualTo(Facts.NONE);
-        assertThat(reader.read(verifiedUser().getId(), text)).isEqualTo(facts); // Counted per user
+        assertThat(reader.read(user.getId(), text)).contains(facts);
+        assertThat(reader.read(user.getId(), text)).isEmpty();
+        assertThat(reader.read(verifiedUser().getId(), text)).contains(facts); // Counted per user
 
         jdbc.sql("UPDATE import_usage SET day = day - 1").update();
-        assertThat(reader.read(user.getId(), text)).isEqualTo(facts);
+        assertThat(reader.read(user.getId(), text)).contains(facts);
         org.mockito.Mockito.when(model.read(org.mockito.ArgumentMatchers.any())).thenThrow(new IllegalStateException());
-        assertThat(reader.read(user.getId(), text)).isEqualTo(Facts.NONE);
+        assertThat(reader.read(user.getId(), text)).contains(Facts.NONE);
         assertThat(jdbc.sql("SELECT count(*) FROM assistant_usage WHERE user_id = :id").param("id", user.getId())
                 .query(Integer.class).single()).isZero(); // Not one of their messages
     }
