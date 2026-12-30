@@ -66,6 +66,7 @@ class RateLimitingFilterTest {
             assertThat(send(filter, request("/api/apps/" + i + "/fit", "1.1.1.1")).getStatus()).isEqualTo(200);
         }
         assertThat(send(filter, request("/api/apps/other/fit", "1.1.1.1")).getStatus()).isEqualTo(429);
+        assertThat(send(filter, request("/api/apps/other/prep", "1.1.1.1")).getStatus()).isEqualTo(429);
         MockHttpServletRequest read = request("/api/apps/other/fit", "1.1.1.1");
         read.setMethod("GET");
         assertThat(send(filter, read).getStatus()).isEqualTo(200);

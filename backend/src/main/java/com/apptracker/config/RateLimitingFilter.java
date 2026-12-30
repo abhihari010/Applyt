@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RateLimitingFilter extends OncePerRequestFilter {
 
     private static final String AGENT_CHAT = "/api/agent/chat";
-    // Stands for every application's check, so they share one limit.
+    // Stands for every application's check and interview prep, so they share one limit.
     private static final String FIT_CHECK = "/api/apps/{id}/fit";
     private static final String JOB_IMPORT = "/api/apps/import";
 
@@ -48,7 +48,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         // Decoded, as the controllers match it. The raw URI would let /api/auth/logi%6E skip the limit.
         String uri = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         // Only POST runs the model. GET reads the saved result.
-        if ("POST".equals(request.getMethod()) && uri.matches("/api/apps/[^/]+/fit")) {
+        if ("POST".equals(request.getMethod()) && uri.matches("/api/apps/[^/]+/(fit|prep)")) {
             uri = FIT_CHECK;
         }
 
@@ -115,7 +115,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             // AssistantUsage holds the monthly limit.
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         } else {
-            // Default, resume match and job imports: 10 requests per minute
+            // Default, resume match, interview prep and job imports: 10 requests per minute
             limit = Bandwidth.classic(10, Refill.intervally(10, Duration.ofMinutes(1)));
         }
 

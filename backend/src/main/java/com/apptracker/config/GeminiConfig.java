@@ -17,6 +17,7 @@ import com.apptracker.exception.BadRequestException;
 import com.apptracker.exception.ResourceNotFoundException;
 import com.apptracker.exception.UnauthorizedException;
 import com.apptracker.fit.FitChecker;
+import com.apptracker.fit.PrepWriter;
 
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.model.chat.Capability;
@@ -50,7 +51,7 @@ public class GeminiConfig {
         return gemini;
     }
 
-    /** For resume match. Low thinking was about three times faster and rejected the same false claims. */
+    /** For resume match and interview prep. Low thinking was about three times faster and rejected the same false claims. */
     @Bean
     public ChatModel fitChatModel() {
         return GoogleAiGeminiChatModel.builder()
@@ -81,6 +82,11 @@ public class GeminiConfig {
     @Bean
     public FitChecker fitChecker(@Qualifier("fitChatModel") ChatModel gemini) {
         return AiServices.create(FitChecker.class, gemini);
+    }
+
+    @Bean
+    public PrepWriter prepWriter(@Qualifier("fitChatModel") ChatModel gemini) {
+        return AiServices.create(PrepWriter.class, gemini);
     }
 
     @Bean

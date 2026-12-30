@@ -127,7 +127,7 @@ it("asks before deleting the resume, and says if that failed", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Edit: Your resume" }));
   await userEvent.click(screen.getByRole("button", { name: "Delete" }));
 
-  expect(screen.getByText(/results of all your applications/)).toBeInTheDocument();
+  expect(screen.getByText(/interview prep of all your applications/)).toBeInTheDocument();
   expect(resumeApi.delete).not.toHaveBeenCalled();
   await userEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
 

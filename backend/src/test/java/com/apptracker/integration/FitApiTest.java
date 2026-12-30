@@ -243,7 +243,7 @@ class FitApiTest extends IntegrationTestBase {
         saveDescription("Java");
         doAnswer(call -> {
             saveDescription("Python").andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("still being checked")));
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("still working")));
             mvc.perform(as(user, delete("/api/resume"))).andExpect(status().isBadRequest());
             check().andExpect(status().isBadRequest());
             mvc.perform(as(verifiedUser(), delete("/api/resume"))).andExpect(status().isNoContent());

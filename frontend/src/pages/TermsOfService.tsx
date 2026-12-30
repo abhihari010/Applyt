@@ -171,7 +171,7 @@ export default function TermsOfService() {
                 AppTracker, also called Applyt, is free to use. Applyt Pro is an
                 optional paid subscription that raises your monthly limit on AI
                 assistant messages, currently from 30 to 300. Each resume match check
-                counts as one message.
+                or interview prep counts as one message.
               </p>
               <ul className="list-disc pl-6 space-y-2">
                 <li>

@@ -389,9 +389,14 @@ export interface Fit {
   rewrites: { original: string; suggestion: string; reason: string }[];
 }
 
-export interface JobFit {
+export interface Prep {
+  questions: { question: string; why: string; story: string[]; tip: string }[];
+}
+
+/** Something Gemini worked out for a job. outdated: the resume has changed since. */
+export interface JobCheck<T> {
   jobDescription: string;
-  result: Fit | null;
+  result: T | null;
   outdated: boolean;
 }
 
@@ -402,9 +407,14 @@ export const resumeApi = {
 };
 
 export const fitApi = {
-  get: (appId: string) => api.get<JobFit>(`/apps/${appId}/fit`),
+  get: (appId: string) => api.get<JobCheck<Fit>>(`/apps/${appId}/fit`),
   saveJobDescription: (appId: string, content: string) => api.put(`/apps/${appId}/job-description`, { content }),
-  check: (appId: string) => api.post<JobFit>(`/apps/${appId}/fit`),
+  check: (appId: string) => api.post<JobCheck<Fit>>(`/apps/${appId}/fit`),
+};
+
+export const prepApi = {
+  get: (appId: string) => api.get<JobCheck<Prep>>(`/apps/${appId}/prep`),
+  write: (appId: string) => api.post<JobCheck<Prep>>(`/apps/${appId}/prep`),
 };
 
 export const agentApi = {
