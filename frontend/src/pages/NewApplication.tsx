@@ -260,7 +260,9 @@ export default function NewApplication() {
                 <p className="text-sm font-semibold text-brand-900">
                   {importedData.role
                     ? "Filled in from the job posting"
-                    : "We couldn't read this job. Import it again with the job's text pasted in, or type it here"}
+                    : importedData.description
+                      ? "We saved the job's text. Type in the details we couldn't find"
+                      : "We couldn't read this job. Import it again with the job's text pasted in, or type it here"}
                 </p>
                 {importedData.role && (
                   <ConfidenceBadge confidence={importedData.confidence} />

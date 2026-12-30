@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.ToIntBiFunction;
 import java.util.regex.Matcher;
@@ -57,6 +58,8 @@ public class ImportService {
             + "|(position|job|posting) has been (filled|closed|removed)",
             Pattern.CASE_INSENSITIVE);
 
+    private static final String LIMIT_WARNING = "You've reached today's limit for filling in jobs with AI, so we filled in what we could. Type in the rest, or try again tomorrow.";
+
     private final JobTextReader textReader;
 
     public ImportService(JobTextReader textReader) {
@@ -84,7 +87,7 @@ public class ImportService {
             return response;
         }
 
-        return parseWebpageData(url, importRequest.isDescriptionOnly() ? text -> Facts.NONE
+        return parseWebpageData(url, importRequest.isDescriptionOnly() ? text -> Optional.of(Facts.NONE)
                 : text -> textReader.read(userId, text));
     }
 
@@ -97,7 +100,11 @@ public class ImportService {
         return job;
     }
 
-    private static void addFacts(ImportResponse job, Facts facts) {
+    private static void addFacts(ImportResponse job, Optional<Facts> read) {
+        if (read.isEmpty()) {
+            job.addWarning(LIMIT_WARNING);
+        }
+        Facts facts = read.orElse(Facts.NONE);
         ImportResponse found = new ImportResponse();
         found.setCompany(facts.company());
         found.setRole(facts.role());
@@ -166,7 +173,7 @@ public class ImportService {
      * Adds what the site and its job feed say. Follows redirects by hand so every hop gets the same
      * check as the original URL.
      */
-    private void readJob(String url, ImportResponse job, Function<String, Facts> model) throws IOException {
+    private void readJob(String url, ImportResponse job, Function<String, Optional<Facts>> model) throws IOException {
         String current = url;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (readFeed(current, job)) {
@@ -205,7 +212,7 @@ public class ImportService {
                 .execute();
     }
 
-    private ImportResponse parseWebpageData(String url, Function<String, Facts> model) {
+    private ImportResponse parseWebpageData(String url, Function<String, Optional<Facts>> model) {
         ImportResponse job = new ImportResponse();
         job.setJobUrl(url);
         try {
@@ -342,7 +349,7 @@ public class ImportService {
         }
     }
 
-    private void readPage(String url, Document doc, ImportResponse job, Function<String, Facts> model) {
+    private void readPage(String url, Document doc, ImportResponse job, Function<String, Optional<Facts>> model) {
         // Company sites often show a Greenhouse job inside their own page.
         Matcher id = GREENHOUSE_ID.matcher(url);
         Matcher board = GREENHOUSE_BOARD.matcher(doc.outerHtml());

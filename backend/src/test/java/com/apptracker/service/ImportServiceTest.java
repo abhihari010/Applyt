@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +46,7 @@ class ImportServiceTest {
     private final List<String> fetched = new ArrayList<>();
 
     private final JobTextReader textReader = mock(JobTextReader.class,
-            call -> call.getMethod().getReturnType() == Facts.class ? Facts.NONE : null);
+            call -> call.getMethod().getReturnType() == Optional.class ? Optional.of(Facts.NONE) : null);
 
     private final ImportService service = new ImportService(textReader) {
         @Override
@@ -409,7 +410,7 @@ class ImportServiceTest {
 
     @Test
     void asksTheModelOnlyWhenThePageDoesNotSay() throws Exception {
-        when(textReader.read(any(), any())).thenReturn(new Facts("Mobius Logic", "Research Intern", "Tysons, VA"));
+        when(textReader.read(any(), any())).thenReturn(Optional.of(new Facts("Mobius Logic", "Research Intern", "Tysons, VA")));
         pages.put("https://example.com/unclear", page("<title>Research Intern - Careers</title><meta property=og:title"
                 + " content='Mobius Logic, Inc.'><p>Research Intern in Tysons, VA. " + "Do research. ".repeat(80)));
 
@@ -433,7 +434,7 @@ class ImportServiceTest {
 
     @Test
     void readsPastedTextAndKeepsTheLink() {
-        when(textReader.read(any(), any())).thenReturn(new Facts("Acme", "Engineer", ""));
+        when(textReader.read(any(), any())).thenReturn(Optional.of(new Facts("Acme", "Engineer", "")));
         ImportRequest request = new ImportRequest();
         request.setExternalSource("https://example.com/login");
         request.setText(" Engineer at Acme\nNeeds <2 years ");
@@ -471,5 +472,17 @@ class ImportServiceTest {
         assertThat(JobTextReader.checked(new Facts("Acme Robotics", "", "Austin, TX \nAbout the job"), text).location())
                 .isEqualTo("Austin, TX");
         assertThat(JobTextReader.checked(new Facts("Globex", null, " "), text)).isEqualTo(Facts.NONE);
+    }
+
+    @Test
+    void saysSoAtTheDailyLimitInsteadOfFillingInLessWithoutAReason() {
+        when(textReader.read(any(), any())).thenReturn(Optional.empty());
+        ImportRequest request = new ImportRequest();
+        request.setText("Junior Data Engineer at Bluefin Analytics");
+
+        ImportResponse job = service.importApplication(java.util.UUID.randomUUID(), request);
+
+        assertThat(job.getWarnings().get(0)).contains("today's limit");
+        assertThat(job.getDescription()).isEqualTo("Junior Data Engineer at Bluefin Analytics");
     }
 }
