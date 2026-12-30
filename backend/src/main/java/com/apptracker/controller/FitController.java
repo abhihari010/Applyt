@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.apptracker.fit.CheckedFit;
+import com.apptracker.fit.CheckedPrep;
 import com.apptracker.fit.FitService;
 
 import jakarta.validation.Valid;
@@ -52,8 +54,8 @@ public class FitController {
     }
 
     @GetMapping("/apps/{id}/fit")
-    public ResponseEntity<FitService.JobFit> fit(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
-        return ResponseEntity.ok(fits.get(userId, id));
+    public ResponseEntity<FitService.JobCheck<CheckedFit>> fit(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
+        return ResponseEntity.ok(fits.fit(userId, id));
     }
 
     @PutMapping("/apps/{id}/job-description")
@@ -64,7 +66,19 @@ public class FitController {
     }
 
     @PostMapping("/apps/{id}/fit")
-    public ResponseEntity<FitService.JobFit> check(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
-        return ResponseEntity.ok(fits.check(userId, id));
+    public ResponseEntity<FitService.JobCheck<CheckedFit>> check(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
+        return ResponseEntity.ok(fits.checkFit(userId, id));
+    }
+
+    @GetMapping("/apps/{id}/prep")
+    public ResponseEntity<FitService.JobCheck<CheckedPrep>> prep(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(fits.prep(userId, id));
+    }
+
+    @PostMapping("/apps/{id}/prep")
+    public ResponseEntity<FitService.JobCheck<CheckedPrep>> writePrep(@AuthenticationPrincipal UUID userId,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(fits.writePrep(userId, id));
     }
 }

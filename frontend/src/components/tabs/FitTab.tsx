@@ -1,10 +1,10 @@
 import { ReactNode, useState } from "react";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CircleDashed, HelpCircle, LucideIcon, PencilLine, XCircle } from "lucide-react";
-import { billingApi, Fit, fitApi, resumeApi } from "../../api";
+import { Fit, fitApi, resumeApi } from "../../api";
 import { useAuth } from "../../hooks/useAuth";
 import ConfirmDeleteModal from "../ConfirmDeleteModal";
+import GeminiCheck, { useGeminiBusy } from "./GeminiCheck";
 import TextLimit, { TEXT_LIMIT } from "../TextLimit";
 
 type ApiError = { response?: { status?: number; data?: { error?: string; message?: string; code?: string } } };
@@ -20,26 +20,11 @@ export default function FitTab({ applicationId }: { applicationId: string }) {
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["fit"] }),
+      queryClient.invalidateQueries({ queryKey: ["prep"] }),
       queryClient.invalidateQueries({ queryKey: resumeKey }),
     ]);
 
-  const checkKey = ["fitCheck", applicationId];
-  const check = useMutation({
-    mutationKey: checkKey,
-    mutationFn: () => fitApi.check(applicationId).then((res) => res.data),
-    onSuccess: (data) => queryClient.setQueryData(fitKey, data),
-    // A failed check counts too.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["assistantUsage", user?.id] }),
-  });
-  // Not check.isPending, which forgets a running check if you leave the page and come back.
-  const checking = useIsMutating({ mutationKey: checkKey }) > 0;
-  const failure = (check.error as ApiError | null)?.response;
-  const outOfMessages = failure?.data?.code === "MONTHLY_LIMIT";
-  const { data: billing } = useQuery({
-    queryKey: ["billing", user?.id],
-    queryFn: () => billingApi.get().then((res) => res.data),
-    enabled: outOfMessages,
-  });
+  const checking = useGeminiBusy(applicationId);
 
   if (fit.isError || resume.isError) {
     return (
@@ -72,35 +57,16 @@ export default function FitTab({ applicationId }: { applicationId: string }) {
         />
       </div>
 
-      <div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!ready || checking}
-          onClick={() => check.mutate()}
-        >
-          {checking ? "Checking…" : result ? "Check again" : "Check my fit"}
-        </button>
-        <p role="status" className="mt-2 text-sm text-neutral-600">
-          {checking
-            ? "This usually takes less than a minute. You can save changes once it's done."
-            : ready
-            ? "Uses 1 assistant message. Your resume and this job description are sent to Google's Gemini."
-            : "Save your resume and the job description first."}
-        </p>
-        {check.isError && (
-          <p role="alert" className="mt-2 text-sm text-red-800">
-            {(failure?.status === 429 && failure.data?.error) ||
-              ((failure?.status === 400 || failure?.status === 503) && failure.data?.message) ||
-              "Couldn't check your fit. Please try again."}{" "}
-            {outOfMessages && billing?.canUpgrade && (
-              <Link to="/settings?tab=plan" className="font-semibold underline">
-                Upgrade to Pro
-              </Link>
-            )}
-          </p>
-        )}
-      </div>
+      <GeminiCheck
+        applicationId={applicationId}
+        kind="fit"
+        run={() => fitApi.check(applicationId)}
+        ready={ready}
+        label={result ? "Check again" : "Check my fit"}
+        running="Checking…"
+        notReady="Save your resume and the job description first."
+        failed="Couldn't check your fit. Please try again."
+      />
 
       {result && (
         <div aria-live="polite">
@@ -328,7 +294,7 @@ function PastedText({
         }}
         loading={remove.isPending}
         title="Delete your resume"
-        message="This also deletes the resume match results of all your applications. This action cannot be undone."
+        message="This also deletes the resume match results and interview prep of all your applications. This action cannot be undone."
       />
     </section>
   );

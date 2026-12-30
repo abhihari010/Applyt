@@ -13,6 +13,7 @@ import {
   Bell,
   Paperclip,
   Activity,
+  MessagesSquare,
   Target,
 } from "lucide-react";
 import api, { Application, applicationsApi } from "../api";
@@ -20,6 +21,7 @@ import StatusBadge from "../components/StatusBadge";
 import PriorityBadge from "../components/PriorityBadge";
 import DetailsTab from "../components/tabs/DetailsTab";
 import FitTab from "../components/tabs/FitTab";
+import PrepTab from "../components/tabs/PrepTab";
 import NotesTab from "../components/tabs/NotesTab";
 import ContactsTab from "../components/tabs/ContactsTab";
 import RemindersTab from "../components/tabs/RemindersTab";
@@ -31,6 +33,7 @@ import { AppShell, EmptyState, PageLoader } from "../components/AppShell";
 type Tab =
   | "details"
   | "fit"
+  | "prep"
   | "notes"
   | "contacts"
   | "reminders"
@@ -200,9 +203,15 @@ export default function ApplicationDetail() {
     );
   }
 
+  const openTab = (tab: Tab) => {
+    setActiveTab(tab);
+    if (tab === "fit") setFitOpened(true);
+  };
+
   const tabs = [
     { id: "details" as Tab, label: "Details", icon: FileText },
     { id: "fit" as Tab, label: "Resume match", icon: Target },
+    { id: "prep" as Tab, label: "Interview prep", icon: MessagesSquare },
     { id: "notes" as Tab, label: "Notes", icon: FileText },
     { id: "contacts" as Tab, label: "Contacts", icon: Users },
     { id: "reminders" as Tab, label: "Reminders", icon: Bell },
@@ -345,10 +354,7 @@ export default function ApplicationDetail() {
             {tabs.map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (tab.id === "fit") setFitOpened(true);
-                }}
+                onClick={() => openTab(tab.id)}
                 className={`applet-button flex min-h-11 items-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold ${
                   activeTab === tab.id
                     ? "bg-brand-700 text-white"
@@ -376,6 +382,9 @@ export default function ApplicationDetail() {
             <div hidden={activeTab !== "fit"}>
               <FitTab key={id} applicationId={id!} />
             </div>
+          )}
+          {activeTab === "prep" && (
+            <PrepTab key={id} applicationId={id!} onOpenFit={() => openTab("fit")} />
           )}
           {activeTab === "notes" && (
             <NotesTab applicationId={id!} notes={notes} />

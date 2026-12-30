@@ -55,9 +55,9 @@ export default function PrivacyPolicy() {
                   add to the app.
                 </li>
                 <li>
-                  <strong>Resume:</strong> If you use Resume match, the resume
+                  <strong>Resume:</strong> If you use Resume match or Interview prep, the resume
                   text and job descriptions you save, and the results. You can
-                  delete your resume there at any time, which also deletes the
+                  delete your resume in Resume match at any time, which also deletes the
                   results.
                 </li>
                 <li>
@@ -203,7 +203,7 @@ export default function PrivacyPolicy() {
                   recent messages in that conversation and the information
                   needed to answer, such as details of your job applications,
                   your notes, and statistics about your job search. When you
-                  check a resume match, we send Google the resume text you
+                  check a resume match or prepare for an interview, we send Google the resume text you
                   saved, the job description, and the company and role. When you
                   import a job and its page doesn't make the details clear, or
                   you paste the job's text, we send Google that text. We do not

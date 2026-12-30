@@ -66,7 +66,7 @@ public class ApplicationService {
         return new ApplicationDTO(saved);
     }
 
-    /** A different description clears the resume match, which was for the old one. */
+    /** A different description clears the resume match and interview prep, which were for the old one. */
     @Transactional
     public void saveJobDescription(UUID userId, UUID appId, String jobDescription) {
         getApplicationById(userId, appId); // Checks that it's the user's.
@@ -74,7 +74,8 @@ public class ApplicationService {
         jdbc.sql("""
                 INSERT INTO job_fits (application_id, job_description) VALUES (:id, :jobDescription)
                 ON CONFLICT (application_id) DO UPDATE
-                SET job_description = EXCLUDED.job_description, result = NULL, resume_updated_at = NULL
+                SET job_description = EXCLUDED.job_description, result = NULL, resume_updated_at = NULL,
+                    prep = NULL, prep_resume_updated_at = NULL
                 WHERE job_fits.job_description <> EXCLUDED.job_description
                 """).param("id", appId).param("jobDescription", jobDescription.strip()).update();
     }

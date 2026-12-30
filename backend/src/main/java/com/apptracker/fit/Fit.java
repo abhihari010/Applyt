@@ -148,7 +148,7 @@ public record Fit(
         return nothingToReview ? new Review(null, null, NOTHING_FOUND) : reviewer.apply(text.toString());
     }
 
-    private static <T> List<T> orEmpty(List<T> list) {
+    static <T> List<T> orEmpty(List<T> list) {
         return list == null ? List.of() : list.stream().filter(Objects::nonNull).toList();
     }
 
@@ -161,7 +161,7 @@ public record Fit(
      * Joins lines that a PDF broke in two. Text pasted without line breaks is one huge line, so that is split into
      * sentences and bullets.
      */
-    private static List<String> lines(String resume) {
+    static List<String> lines(String resume) {
         List<String> joined = new ArrayList<>();
         String above = "";
         for (String line : resume.lines().map(String::strip).toList()) {
@@ -197,7 +197,7 @@ public record Fit(
     }
 
     /** The lines with these numbers, in the resume's order and without their bullets. Skips numbers that don't exist. */
-    private static List<String> quotes(List<String> lines, List<Integer> numbers) {
+    static List<String> quotes(List<String> lines, List<Integer> numbers) {
         return IntStream.range(0, lines.size()).filter(i -> numbers.contains(i + 1))
                 .mapToObj(i -> lines.get(i).replaceFirst("^[^\\p{L}\\p{N}]\\s+", "")).distinct().toList();
     }
