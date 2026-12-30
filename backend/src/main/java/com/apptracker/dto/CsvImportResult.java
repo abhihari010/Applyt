@@ -37,6 +37,10 @@ public class CsvImportResult {
         errors.add(new ImportError(rowNumber, message));
     }
 
+    public void addFixableError(int rowNumber, String message, String company, String role) {
+        errors.add(new ImportError(rowNumber, message, company, role));
+    }
+
     public List<ApplicationDTO> getSuccessfulImports() {
         return successfulImports;
     }

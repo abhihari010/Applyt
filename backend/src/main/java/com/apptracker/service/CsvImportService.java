@@ -92,6 +92,10 @@ public class CsvImportService {
     private static final Pattern LINK = Pattern.compile("(?i)https?://\\S+");
 
     private final ApplicationService applicationService;
+    /** What the user typed for a row that had no company or no role. */
+    public record Fix(String company, String role) {
+    }
+
     private final NoteService noteService;
     private final ApplicationRepository applications;
     private final TransactionTemplate transaction;
@@ -124,7 +128,8 @@ public class CsvImportService {
      * @param sheet which sheet of an Excel file, or null to pick the one that looks like a list of applications
      * @param chosen the field for each column, or null to go by the headers
      */
-    public CsvImportResult importApplications(UUID userId, MultipartFile file, Integer sheet, List<Field> chosen) {
+    public CsvImportResult importApplications(UUID userId, MultipartFile file, Integer sheet, List<Field> chosen,
+            Map<Integer, Fix> fixes) {
         CsvImportResult result = new CsvImportResult();
         Table table;
         try {
@@ -158,8 +163,12 @@ public class CsvImportService {
         boolean dayFirst = isDayFirst(table.rows(), fields.indexOf(Field.DATE_APPLIED));
 
         for (Row row : table.rows()) {
+            if (fixes != null && !fixes.containsKey(row.number())) {
+                continue;
+            }
             try {
-                importRow(userId, table.headers(), fields, row, dayFirst, existing, result);
+                importRow(userId, table.headers(), fields, row, fixes == null ? null : fixes.get(row.number()), dayFirst,
+                        existing, result);
             } catch (Exception e) {
                 result.addError(row.number(), e.getMessage());
             }
@@ -226,8 +235,8 @@ public class CsvImportService {
         return text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
-    private void importRow(UUID userId, List<String> headers, List<Field> fields, Row row, boolean dayFirst,
-            Set<String> existing, CsvImportResult result) {
+    private void importRow(UUID userId, List<String> headers, List<Field> fields, Row row, Fix fix,
+            boolean dayFirst, Set<String> existing, CsvImportResult result) {
         Map<Field, String> values = new EnumMap<>(Field.class);
         List<String> notes = new ArrayList<>();
         for (int i = 0; i < fields.size(); i++) {
@@ -245,15 +254,18 @@ public class CsvImportService {
 
         String company = values.get(Field.COMPANY);
         String role = values.get(Field.ROLE);
+        if (fix != null) {
+            company = company == null && fix.company() != null && !fix.company().isBlank() ? fix.company().trim() : company;
+            role = role == null && fix.role() != null && !fix.role().isBlank() ? fix.role().trim() : role;
+        }
         if (company == null && role == null && row.cells().stream().allMatch(cell -> cell.isBlank()
                 || cell.equalsIgnoreCase("false") || cell.equals("No"))) {
             return; // An unused row with only empty checkboxes
         }
-        if (company == null) {
-            throw new IllegalArgumentException("Company is required");
-        }
-        if (role == null) {
-            throw new IllegalArgumentException("Role/Position is required");
+        if (company == null || role == null) {
+            result.addFixableError(row.number(), company == null ? "Company is required" : "Role/Position is required",
+                    company, role);
+            return;
         }
 
         CreateApplicationRequest request = new CreateApplicationRequest();

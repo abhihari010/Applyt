@@ -7,6 +7,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import apiClient from "../api";
+import { TEXT_LIMIT } from "./TextLimit";
 
 interface ImportJobModalProps {
   isOpen: boolean;
@@ -30,14 +31,15 @@ export default function ImportJobModal({
   onImportSuccess,
 }: ImportJobModalProps) {
   const [url, setUrl] = useState("");
+  const [text, setText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleImport = async () => {
-    if (!url.trim()) {
-      setError("Please enter a URL");
+    if (!url.trim() && !text.trim()) {
+      setError("Please enter a URL or the job's text");
       return;
     }
 
@@ -47,6 +49,7 @@ export default function ImportJobModal({
     try {
       const res = await apiClient.post<ImportedData>("/apps/import", {
         externalSource: url,
+        text,
       });
       const data = res.data;
 
@@ -57,8 +60,7 @@ export default function ImportJobModal({
 
       // Even if the page couldn't be read, the form keeps the link and says what's missing.
       onImportSuccess(data);
-      onClose();
-      setUrl("");
+      handleClose();
     } catch (err: any) {
       console.error("Import error:", err);
       if (err.response?.data?.message) {
@@ -77,6 +79,7 @@ export default function ImportJobModal({
 
   const handleClose = () => {
     setUrl("");
+    setText("");
     setError(null);
     onClose();
   };
@@ -88,7 +91,7 @@ export default function ImportJobModal({
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
           <div className="flex items-center gap-2">
             <LinkIcon className="w-5 h-5 text-blue-600" />
-            <h2 className="text-xl font-bold text-gray-900">Import from URL</h2>
+            <h2 className="text-xl font-bold text-gray-900">Import a job</h2>
           </div>
           <button
             onClick={handleClose}
@@ -101,10 +104,14 @@ export default function ImportJobModal({
         {/* Body */}
         <div className="p-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label
+              htmlFor="import-url"
+              className="block text-sm font-medium text-gray-700 mb-2"
+            >
               Job Posting URL
             </label>
             <input
+              id="import-url"
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
@@ -117,6 +124,28 @@ export default function ImportJobModal({
             <p className="mt-2 text-sm text-gray-500">
               Paste a link to a job on Greenhouse, Lever, Ashby, Workday, or a
               company's own site
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="import-text"
+              className="block text-sm font-medium text-gray-700 mb-2"
+            >
+              Or paste the job's text
+            </label>
+            <textarea
+              id="import-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={5}
+              maxLength={TEXT_LIMIT}
+              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              disabled={isLoading}
+            />
+            <p className="mt-2 text-sm text-gray-500">
+              For sites we can't open, like ones that need a login. We'll fill
+              in the form from it.
             </p>
           </div>
 
@@ -139,7 +168,7 @@ export default function ImportJobModal({
           </button>
           <button
             onClick={handleImport}
-            disabled={isLoading || !url.trim()}
+            disabled={isLoading || (!url.trim() && !text.trim())}
             className="cursor-pointer px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {isLoading ? (

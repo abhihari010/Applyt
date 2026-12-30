@@ -61,7 +61,7 @@ class CsvImportServiceTest {
     }
 
     private CsvImportResult importCsv(String csv) {
-        return service.importApplications(userId, file(csv.getBytes(StandardCharsets.UTF_8)), null, null);
+        return service.importApplications(userId, file(csv.getBytes(StandardCharsets.UTF_8)), null, null, null);
     }
 
     private static MockMultipartFile file(byte[] content) {
@@ -317,7 +317,7 @@ class CsvImportServiceTest {
     @ParameterizedTest
     @MethodSource("otherTextFiles")
     void readsOtherSeparatorsAndEncodings(byte[] content) {
-        assertThat(service.importApplications(userId, file(content), null, null).getErrors()).isEmpty();
+        assertThat(service.importApplications(userId, file(content), null, null, null).getErrors()).isEmpty();
         ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
         verify(applicationService).createApplication(any(), captor.capture());
         assertThat(captor.getValue().getCompany()).isEqualTo("Acme");
@@ -348,7 +348,7 @@ class CsvImportServiceTest {
                 .containsExactly(Field.NOTE, Field.NOTE, Field.LOCATION, Field.NOTE, Field.NOTE);
 
         service.importApplications(userId, file, null,
-                List.of(Field.COMPANY, Field.ROLE, Field.LOCATION, Field.LOCATION, Field.SKIP));
+                List.of(Field.COMPANY, Field.ROLE, Field.LOCATION, Field.LOCATION, Field.SKIP), null);
         ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
         verify(applicationService).createApplication(any(), captor.capture());
         assertThat(captor.getValue().getLocation()).isEqualTo("Austin, TX");
@@ -415,7 +415,7 @@ class CsvImportServiceTest {
         assertThat(preview.sheet()).isEqualTo(1); // The one that looks like applications
         assertThat(preview.rowCount()).isEqualTo(1);
 
-        CsvImportResult result = service.importApplications(userId, file(excel()), null, null);
+        CsvImportResult result = service.importApplications(userId, file(excel()), null, null, null);
         assertThat(result.getErrors()).isEmpty();
         ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
         verify(applicationService).createApplication(any(), captor.capture());
@@ -436,5 +436,25 @@ class CsvImportServiceTest {
         }
         assertThatThrownBy(() -> service.preview(file(bytes.toByteArray()), null))
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("too large");
+    }
+
+    @Test
+    void aRowMissingItsRoleCanBeFilledInAndOnlyThatRowIsImported() {
+        String csv = "company,role\nAcme,Engineer\nGlobex,\n,Analyst\n";
+        assertThat(importCsv(csv).getErrors()).extracting(ImportError::getRowNumber, ImportError::isFixable,
+                ImportError::getCompany, ImportError::getRole).containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(3, true, "Globex", null),
+                        org.assertj.core.groups.Tuple.tuple(4, true, null, "Analyst"));
+
+        org.mockito.Mockito.clearInvocations(applicationService);
+        CsvImportResult result = service.importApplications(userId, file(csv.getBytes(StandardCharsets.UTF_8)), null, null,
+                java.util.Map.of(3, new CsvImportService.Fix("Ignored", " Designer ")));
+
+        assertThat(result.getSuccessCount()).isEqualTo(1);
+        assertThat(result.getErrors()).isEmpty();
+        ArgumentCaptor<CreateApplicationRequest> saved = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).createApplication(eq(userId), saved.capture());
+        assertThat(saved.getValue().getCompany()).isEqualTo("Globex");
+        assertThat(saved.getValue().getRole()).isEqualTo("Designer");
     }
 }

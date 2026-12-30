@@ -1,5 +1,6 @@
 package com.apptracker.service;
 
+import com.apptracker.agent.JobReader.Facts;
 import com.apptracker.dto.ImportRequest;
 import com.apptracker.dto.ImportResponse;
 import org.jsoup.Connection;
@@ -20,7 +21,10 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -40,7 +44,10 @@ class ImportServiceTest {
     private final Map<String, Connection.Response> pages = new HashMap<>();
     private final List<String> fetched = new ArrayList<>();
 
-    private final ImportService service = new ImportService() {
+    private final JobTextReader textReader = mock(JobTextReader.class,
+            call -> call.getMethod().getReturnType() == Facts.class ? Facts.NONE : null);
+
+    private final ImportService service = new ImportService(textReader) {
         @Override
         InetAddress[] resolve(String host) throws UnknownHostException {
             String ip = DNS.get(host);
@@ -398,5 +405,71 @@ class ImportServiceTest {
     void cleanTextCollapsesWhitespaceAndKeepsParentheticals() {
         String cleaned = ReflectionTestUtils.invokeMethod(service, "cleanText", "  Senior   Engineer (Remote)\n ");
         assertThat(cleaned).isEqualTo("Senior Engineer (Remote)");
+    }
+
+    @Test
+    void asksTheModelOnlyWhenThePageDoesNotSay() throws Exception {
+        when(textReader.read(any(), any())).thenReturn(new Facts("Mobius Logic", "Research Intern", "Tysons, VA"));
+        pages.put("https://example.com/unclear", page("<title>Research Intern - Careers</title><meta property=og:title"
+                + " content='Mobius Logic, Inc.'><p>Research Intern in Tysons, VA. " + "Do research. ".repeat(80)));
+
+        ImportResponse job = importUrl("https://example.com/unclear");
+        assertThat(job.getRole()).isEqualTo("Research Intern"); // Not the page's own misleading title
+        assertThat(job.getCompany()).isEqualTo("Mobius Logic");
+        assertThat(job.getLocation()).isEqualTo("Tysons, VA");
+        assertThat(job.getConfidence()).isEqualTo(75);
+
+        clearInvocations(textReader);
+        pages.put("https://example.com/clear", page(jsonLd("""
+                {"@type": "JobPosting", "title": "Engineer", "hiringOrganization": "Acme", "description": "Build",
+                 "jobLocation": {"address": "Austin, TX"}}""")));
+        assertThat(importUrl("https://example.com/clear").getCompany()).isEqualTo("Acme");
+        ImportRequest descriptionOnly = new ImportRequest();
+        descriptionOnly.setExternalSource("https://example.com/unclear");
+        descriptionOnly.setDescriptionOnly(true);
+        assertThat(service.importApplication(UUID.randomUUID(), descriptionOnly).getDescription()).contains("Do research.");
+        verifyNoInteractions(textReader);
+    }
+
+    @Test
+    void readsPastedTextAndKeepsTheLink() {
+        when(textReader.read(any(), any())).thenReturn(new Facts("Acme", "Engineer", ""));
+        ImportRequest request = new ImportRequest();
+        request.setExternalSource("https://example.com/login");
+        request.setText(" Engineer at Acme\nNeeds <2 years ");
+
+        ImportResponse job = service.importApplication(UUID.randomUUID(), request);
+
+        assertThat(job.getRole()).isEqualTo("Engineer");
+        assertThat(job.getDescription()).isEqualTo("Engineer at Acme\nNeeds <2 years");
+        assertThat(job.getJobUrl()).isEqualTo("https://example.com/login");
+        assertThat(job.getWarnings()).containsExactly("Location not detected");
+        assertThat(fetched).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<script>window.workday = { postingAvailable: false }</script>",
+            "<p>This job is no longer available for application.</p>"})
+    void saysWhenAJobMayHaveBeenTakenDown(String html) throws Exception {
+        pages.put("https://example.com/gone", page(html));
+        assertThat(importUrl("https://example.com/gone").getWarnings()).containsExactly("This job may have been taken down.");
+        verifyNoInteractions(textReader);
+    }
+
+    @Test
+    void aJobOpenUntilFilledHasNotBeenTakenDown() throws Exception {
+        pages.put("https://example.com/open", page("<title>Engineer</title><p>Open until the position has been filled. "
+                + "Build APIs. ".repeat(150)));
+        assertThat(importUrl("https://example.com/open").getWarnings()).noneMatch(warning -> warning.contains("taken down"));
+    }
+
+    @Test
+    void dropsAnswersThatAreNotInTheText() {
+        String text = "ACME  Robotics is hiring a Data Analyst in Austin, Texas.";
+        assertThat(JobTextReader.checked(new Facts("Acme Robotics", "Data Analyst", "Austin, TX; Paris"), text))
+                .isEqualTo(new Facts("Acme Robotics", "Data Analyst", "Austin, TX"));
+        assertThat(JobTextReader.checked(new Facts("Acme Robotics", "", "Austin, TX \nAbout the job"), text).location())
+                .isEqualTo("Austin, TX");
+        assertThat(JobTextReader.checked(new Facts("Globex", null, " "), text)).isEqualTo(Facts.NONE);
     }
 }

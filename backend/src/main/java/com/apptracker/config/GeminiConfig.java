@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Primary;
 
 import com.apptracker.agent.AgentTools;
 import com.apptracker.agent.Assistant;
+import com.apptracker.agent.JobReader;
 import com.apptracker.exception.BadRequestException;
 import com.apptracker.exception.ResourceNotFoundException;
 import com.apptracker.exception.UnauthorizedException;
@@ -62,6 +63,19 @@ public class GeminiConfig {
                 // Has Gemini enforce the shape of its answer.
                 .supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA)
                 .build();
+    }
+
+    /** For filling in an import's gaps. One short try, because someone is waiting and can type it in instead. */
+    @Bean
+    public JobReader jobReader() {
+        return AiServices.create(JobReader.class, GoogleAiGeminiChatModel.builder()
+                .apiKey(geminiApiKey)
+                .modelName("gemini-3.8-flash")
+                .thinkingConfig(GeminiThinkingConfig.builder().thinkingLevel(GeminiThinkingLevel.LOW).build())
+                .timeout(Duration.ofSeconds(15))
+                .maxRetries(0)
+                .supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA)
+                .build());
     }
 
     @Bean

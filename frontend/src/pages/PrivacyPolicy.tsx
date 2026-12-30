@@ -204,9 +204,11 @@ export default function PrivacyPolicy() {
                   needed to answer, such as details of your job applications,
                   your notes, and statistics about your job search. When you
                   check a resume match, we send Google the resume text you
-                  saved, the job description, and the company and role. We do
-                  not send your password or attachments. If you use neither
-                  feature, none of this is sent. Please avoid including
+                  saved, the job description, and the company and role. When you
+                  import a job and its page doesn't make the details clear, or
+                  you paste the job's text, we send Google that text. We do not
+                  send your password or attachments. If you use none of these
+                  features, none of this is sent. Please avoid including
                   sensitive information in your messages.
                 </li>
                 <li>

@@ -1,9 +1,11 @@
 package com.apptracker.service;
 
+import com.apptracker.agent.JobReader.Facts;
 import com.apptracker.dto.*;
 
 import org.springframework.stereotype.Service;
 import org.jsoup.Connection;
+import org.jsoup.HttpStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.jsoup.nodes.Document;
@@ -21,9 +23,11 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.ToIntBiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,6 +39,8 @@ public class ImportService {
     private static final Logger logger = LoggerFactory.getLogger(ImportService.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_REDIRECTS = 5;
+    private static final String TAKEN_DOWN_WARNING = "This job may have been taken down.";
+    private static final int READ_BY_MODEL = 75;
     private static final int STRUCTURED = 90; // The site told us which field is which
     /** Anything shorter is a teaser, not a job description. */
     private static final int FULL_DESCRIPTION = 600;
@@ -46,6 +52,16 @@ public class ImportService {
     private static final Pattern ORACLE = Pattern.compile(
             "^https?://([\\w.-]+\\.oraclecloud\\.com)/hcmUI/CandidateExperience/.*?sites/([\\w-]+)/.*?job/(\\w+)");
     private static final int MAX_DESCRIPTION = 20000;
+    /** What sites say in place of the job. Only on a short page: real jobs can be "open until the position has been filled". */
+    private static final Pattern TAKEN_DOWN = Pattern.compile("no longer (available|accepting applications|open|active|posted)"
+            + "|(position|job|posting) has been (filled|closed|removed)",
+            Pattern.CASE_INSENSITIVE);
+
+    private final JobTextReader textReader;
+
+    public ImportService(JobTextReader textReader) {
+        this.textReader = textReader;
+    }
 
     public ImportResponse importApplication(UUID userId, ImportRequest importRequest) {
         String url = importRequest.getExternalSource();
@@ -56,6 +72,10 @@ public class ImportService {
             }
         }
 
+        if (!isBlank(importRequest.getText())) {
+            return readPastedText(userId, url, importRequest.getText().strip());
+        }
+
         // Security validation
         if (!isValidUrl(url)) {
             ImportResponse response = new ImportResponse();
@@ -64,7 +84,25 @@ public class ImportService {
             return response;
         }
 
-        return parseWebpageData(url);
+        return parseWebpageData(url, importRequest.isDescriptionOnly() ? text -> Facts.NONE
+                : text -> textReader.read(userId, text));
+    }
+
+    private ImportResponse readPastedText(UUID userId, String url, String text) {
+        ImportResponse job = new ImportResponse();
+        job.setJobUrl(isValidUrl(url) ? url : null);
+        job.setDescription(limit(text));
+        addFacts(job, textReader.read(userId, text));
+        warnAboutGaps(job);
+        return job;
+    }
+
+    private static void addFacts(ImportResponse job, Facts facts) {
+        ImportResponse found = new ImportResponse();
+        found.setCompany(facts.company());
+        found.setRole(facts.role());
+        found.setLocation(facts.location());
+        fillMissing(job, found, facts.role().isEmpty() ? 0 : READ_BY_MODEL);
     }
 
     private boolean isValidUrl(String urlString) {
@@ -128,7 +166,7 @@ public class ImportService {
      * Adds what the site and its job feed say. Follows redirects by hand so every hop gets the same
      * check as the original URL.
      */
-    private void readJob(String url, ImportResponse job) throws IOException {
+    private void readJob(String url, ImportResponse job, Function<String, Facts> model) throws IOException {
         String current = url;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (readFeed(current, job)) {
@@ -144,7 +182,7 @@ public class ImportService {
                 if (type != null && !type.contains("html") && !type.contains("xml")) {
                     throw new IOException("Not a web page");
                 }
-                readPage(current, response.parse(), job);
+                readPage(current, response.parse(), job, model);
                 return;
             }
             // Some sites redirect to addresses with spaces in them.
@@ -167,14 +205,18 @@ public class ImportService {
                 .execute();
     }
 
-    private ImportResponse parseWebpageData(String url) {
+    private ImportResponse parseWebpageData(String url, Function<String, Facts> model) {
         ImportResponse job = new ImportResponse();
         job.setJobUrl(url);
         try {
-            readJob(url, job);
+            readJob(url, job, model);
         } catch (IOException | RuntimeException e) {
             // A job feed may already have given us most of it.
             if (isBlank(job.getRole())) {
+                if (e instanceof HttpStatusException status && (status.getStatusCode() == 404 || status.getStatusCode() == 410)) {
+                    job.addWarning(TAKEN_DOWN_WARNING);
+                    return job;
+                }
                 job.addWarning("Could not fetch the page. Site may block automated access or require login.");
                 return job;
             }
@@ -185,6 +227,18 @@ public class ImportService {
                     "(?i)\\s+(?:[-|\u2013\u2014@]|at)\\s+" + Pattern.quote(job.getCompany()) + "\\s*$", "");
             job.setRole(withoutCompany);
         }
+        warnAboutGaps(job);
+        if (!job.getWarnings().contains(TAKEN_DOWN_WARNING)
+                && (isBlank(job.getDescription()) || job.getDescription().length() < FULL_DESCRIPTION)) {
+            job.addWarning("We couldn't get the full job description. Paste it in to use resume match.");
+        }
+        return job;
+    }
+
+    private static void warnAboutGaps(ImportResponse job) {
+        if (job.getWarnings().contains(TAKEN_DOWN_WARNING)) {
+            return; // That's why the rest is missing.
+        }
         if (isBlank(job.getCompany())) {
             job.addWarning("Company name not detected");
         }
@@ -194,10 +248,6 @@ public class ImportService {
         if (isBlank(job.getLocation())) {
             job.addWarning("Location not detected");
         }
-        if (isBlank(job.getDescription()) || job.getDescription().length() < FULL_DESCRIPTION) {
-            job.addWarning("We couldn't get the full job description. Paste it in to use resume match.");
-        }
-        return job;
     }
 
     private static boolean isBlank(String text) {
@@ -292,28 +342,44 @@ public class ImportService {
         }
     }
 
-    private void readPage(String url, Document doc, ImportResponse job) {
+    private void readPage(String url, Document doc, ImportResponse job, Function<String, Facts> model) {
         // Company sites often show a Greenhouse job inside their own page.
         Matcher id = GREENHOUSE_ID.matcher(url);
         Matcher board = GREENHOUSE_BOARD.matcher(doc.outerHtml());
         if (id.find() && board.find()) {
             readGreenhouse(board.group(1), id.group(1), job);
         }
-        List<ToIntBiFunction<Document, ImportResponse>> readers = List.of(this::tryJsonLdParsing,
-                this::tryMicrodataParsing, this::tryUkgParsing, this::tryOpenGraphParsing, this::tryHtmlParsing);
-        for (ToIntBiFunction<Document, ImportResponse> reader : readers) {
-            ImportResponse found = new ImportResponse();
-            fillMissing(job, found, reader.applyAsInt(doc, found));
+        tryReaders(doc, job, List.of(this::tryJsonLdParsing, this::tryMicrodataParsing, this::tryUkgParsing));
+        String pageText = mainText(doc);
+        if (isBlank(job.getRole()) && (pageText.length() < 1500 && TAKEN_DOWN.matcher(pageText).find()
+                || doc.select("script").stream().anyMatch(script -> script.data().contains("postingAvailable: false")))) {
+            job.addWarning(TAKEN_DOWN_WARNING);
+            return;
         }
-        if (job.getConfidence() == STRUCTURED) {
+        if (isBlank(job.getCompany()) || isBlank(job.getRole()) || isBlank(job.getLocation())) {
+            // Before the readers below, which take the page's title apart and are often wrong.
+            addFacts(job, model.apply(String.join("\n", "Address: " + url, "Page title: " + doc.title(),
+                    "Site: " + Objects.toString(getMetaContent(doc, "og:site_name"), ""),
+                    "Shared as: " + Objects.toString(getMetaContent(doc, "og:title"), ""), "",
+                    isBlank(job.getDescription()) ? pageText : job.getDescription())));
+        }
+        tryReaders(doc, job, List.of(this::tryOpenGraphParsing, this::tryHtmlParsing));
+        if (job.getConfidence() >= READ_BY_MODEL) {
             job.setJobUrl(url); // The job itself, not a short link that led to it
         }
         if (isBlank(job.getDescription()) || job.getDescription().length() < FULL_DESCRIPTION) {
-            String text = mainText(doc);
-            if (text.length() >= FULL_DESCRIPTION) {
-                job.setDescription(text);
+            if (pageText.length() >= FULL_DESCRIPTION) {
+                job.setDescription(pageText);
                 job.addWarning("The description is the page's text, so it may have extra lines in it.");
             }
+        }
+    }
+
+    private static void tryReaders(Document doc, ImportResponse job,
+            List<ToIntBiFunction<Document, ImportResponse>> readers) {
+        for (ToIntBiFunction<Document, ImportResponse> reader : readers) {
+            ImportResponse found = new ImportResponse();
+            fillMissing(job, found, reader.applyAsInt(doc, found));
         }
     }
 

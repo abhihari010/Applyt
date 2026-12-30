@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient, { OpenJob } from "../api";
+import { applicationDraft } from "../applicationDraft";
+import { useAuth } from "../hooks/useAuth";
 import DatePicker from "react-datepicker";
 import { dayFromIso, dayToIso } from "../dates";
 import "react-datepicker/dist/react-datepicker.css";
@@ -24,51 +26,118 @@ type FormState = {
   jobDescription?: string;
 };
 
+type Filled = Pick<FormState, "location" | "jobUrl" | "jobDescription"> & {
+  company?: string;
+  role?: string;
+};
+
+type Draft = {
+  form: FormState;
+  filled: Filled;
+  importedData: ImportedData | null;
+  /** The Open Jobs link it started from, if any. */
+  startedFrom?: string;
+};
+
+const BLANK: FormState = {
+  company: "",
+  role: "",
+  priority: "MEDIUM",
+  status: "SAVED",
+};
+
+const same = (a?: string, b?: string) =>
+  a?.trim().toLowerCase() === b?.trim().toLowerCase();
+
+// Importing again can add to the same job, like pasting the text of a link we couldn't read.
+function isSameJob(before: Filled, now: Filled) {
+  if (!before.role) return true;
+  return (
+    same(before.role, now.role) &&
+    (!before.company || !now.company || same(before.company, now.company))
+  );
+}
+
 export default function NewApplication() {
-  const [form, setForm] = useState<FormState>({
-    company: "",
-    role: "",
-    priority: "MEDIUM",
-    status: "SAVED",
+  const { user } = useAuth();
+  const userId = user?.id;
+  const location = useLocation();
+  const job = location.state?.prefillJob as OpenJob | undefined;
+  // Picking a job in Open Jobs starts with that job, unless the draft is already for it.
+  const [draft, setDraft] = useState<Draft | null>(() => {
+    const saved = userId ? applicationDraft.load<Draft>(userId) : null;
+    return job && saved?.startedFrom !== job.jobUrl ? null : saved;
   });
+  // What we filled in, as opposed to what the user typed.
+  const [filled, setFilled] = useState<Filled>(
+    () =>
+      draft?.filled ??
+      (job
+        ? {
+            company: job.company,
+            role: job.role,
+            location: job.location,
+            jobUrl: job.jobUrl,
+          }
+        : {}),
+  );
+  const [form, setForm] = useState<FormState>(
+    () => draft?.form ?? { ...BLANK, ...filled },
+  );
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [importedData, setImportedData] = useState<ImportedData | null>(null);
+  const [importedData, setImportedData] = useState<ImportedData | null>(
+    draft?.importedData ?? null,
+  );
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const location = useLocation();
-  const job = location.state?.prefillJob as OpenJob | undefined;
+  const startedFrom = job?.jobUrl ?? draft?.startedFrom;
   useEffect(() => {
-    if (job) {
-      setForm({
-        company: job.company,
-        role: job.role,
-        location: job.location,
-        jobUrl: job.jobUrl,
-      });
+    if (!userId) return;
+    const started = [form.company, form.role, form.location, form.jobUrl, form.jobDescription, form.dateApplied];
+    if (started.some((value) => value?.trim())) {
+      applicationDraft.save(userId, { form, filled, importedData, startedFrom } satisfies Draft);
+    } else {
+      applicationDraft.clear(userId);
     }
-  }, [job]);
+  }, [userId, form, filled, importedData, startedFrom]);
+
+  const startOver = () => {
+    setForm(BLANK);
+    setFilled({});
+    setImportedData(null);
+    setErrors({});
+    setDraft(null);
+    setLoadingDescription(false);
+    navigate("/applications/new", { replace: true }); // Forgets the Open Jobs job
+  };
 
   // Open Jobs doesn't come with descriptions, so read it from the job's own page.
   const [loadingDescription, setLoadingDescription] = useState(false);
   useEffect(() => {
-    if (!job) return;
+    if (!job || draft?.form.jobDescription) return;
     let current = true;
     setLoadingDescription(true);
     apiClient
-      .post<ImportedData>("/apps/import", { externalSource: job.jobUrl })
+      .post<ImportedData>("/apps/import", {
+        externalSource: job.jobUrl,
+        descriptionOnly: true,
+      })
       .then(({ data }) => {
         if (!current) return;
+        const jobUrl = data.confidence >= 90 ? data.jobUrl : job.jobUrl;
         setForm((form) => ({
           ...form,
           // Never over something typed while this was loading.
           jobDescription: form.jobDescription || data.description || "",
-          jobUrl:
-            form.jobUrl === job.jobUrl && data.confidence >= 90
-              ? data.jobUrl
-              : form.jobUrl,
+          jobUrl: form.jobUrl === job.jobUrl ? jobUrl : form.jobUrl,
         }));
+        setFilled((filled) =>
+          filled.jobUrl === job.jobUrl
+            ? { ...filled, jobUrl, jobDescription: data.description }
+            : filled,
+        );
       })
       .catch(() => {}) // It's optional, and the user can still paste it in.
       .finally(() => current && setLoadingDescription(false));
@@ -83,6 +152,7 @@ export default function NewApplication() {
       return res.data;
     },
     onSuccess: (created) => {
+      if (userId) applicationDraft.clear(userId);
       qc.invalidateQueries({ queryKey: ["apps"] });
       qc.invalidateQueries({ queryKey: ["applications"] });
       navigate(created?.id ? `/applications/${created.id}` : "/applications");
@@ -118,14 +188,34 @@ export default function NewApplication() {
   };
 
   const handleImportSuccess = (data: ImportedData) => {
+    const now: Filled = {
+      company: data.company,
+      role: data.role,
+      location: data.location,
+      jobUrl: data.jobUrl,
+      jobDescription: data.description,
+    };
+    const sameJob = isSameJob(filled, now);
+    // A different job clears what the last one filled in, but never what the user typed.
+    const pick = (key: keyof Filled) =>
+      now[key] || (!sameJob && form[key] === filled[key] ? "" : form[key]) || "";
+    const next = {
+      company: pick("company"),
+      role: pick("role"),
+      location: pick("location"),
+      jobUrl: pick("jobUrl"),
+      jobDescription: pick("jobDescription"),
+    };
     setImportedData(data);
-    setForm({
-      ...form,
-      company: data.company || form.company,
-      role: data.role || form.role,
-      location: data.location || form.location,
-      jobUrl: data.jobUrl || form.jobUrl,
-      jobDescription: data.description || form.jobDescription,
+    setForm({ ...form, ...next });
+    const kept = (key: keyof Filled) =>
+      now[key] || (sameJob ? filled[key] : undefined);
+    setFilled({
+      company: kept("company"),
+      role: kept("role"),
+      location: kept("location"),
+      jobUrl: kept("jobUrl"),
+      jobDescription: kept("jobDescription"),
     });
   };
 
@@ -147,20 +237,30 @@ export default function NewApplication() {
             className="btn-secondary"
           >
             <LinkIcon className="w-4 h-4" />
-            Import from URL
+            Import a job
           </button>
         }
       />
 
       <div className="surface p-5 sm:p-8">
+        {draft && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
+            <p className="text-sm text-neutral-700">
+              We kept your unfinished application.
+            </p>
+            <button type="button" onClick={startOver} className="btn-secondary">
+              Start over
+            </button>
+          </div>
+        )}
         {importedData && (
           <div className="mb-6 rounded-lg border border-brand-200 bg-brand-50 p-4">
             <div className="flex items-start justify-between mb-2">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold text-brand-900">
                   {importedData.role
-                    ? "Auto-imported from URL"
-                    : "We couldn't read this job, so fill in what's missing"}
+                    ? "Filled in from the job posting"
+                    : "We couldn't read this job. Import it again with the job's text pasted in, or type it here"}
                 </p>
                 {importedData.role && (
                   <ConfidenceBadge confidence={importedData.confidence} />
