@@ -1,13 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import apiClient from "../api";
+import { applicationDraft } from "../applicationDraft";
 import NewApplication from "./NewApplication";
 
 vi.mock("../api", () => ({ default: { post: vi.fn() } }));
+let userId = "user-1";
+vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: { id: userId } }) }));
 vi.mock("../components/AppShell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
   PageHeader: ({ actions }: { actions: ReactNode }) => <>{actions}</>,
@@ -37,6 +40,8 @@ async function fillRequired() {
 describe("NewApplication", () => {
   beforeEach(() => {
     post.mockReset();
+    localStorage.clear();
+    userId = "user-1";
   });
 
   it("offers every status, including Accepted", () => {
@@ -128,6 +133,131 @@ describe("NewApplication", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByDisplayValue("Engineer")).toBeInTheDocument();
     expect(post).toHaveBeenCalledWith("/apps/import", { externalSource: "", text: "Acme needs an engineer" });
+  });
+
+  async function importJob(field: string, value: string, data: object) {
+    post.mockResolvedValueOnce({ data: { confidence: 75, warnings: [], ...data } });
+    await userEvent.click(screen.getByRole("button", { name: "Import a job" }));
+    await userEvent.type(screen.getByLabelText(field), value);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByLabelText(field)).not.toBeInTheDocument());
+  }
+  const LINK = "Job Posting URL";
+  const TEXT = "Or paste the job's text";
+  const linked = { company: "Acme", role: "Engineer", location: "NYC", jobUrl: "https://jobs.test/1", description: "Java" };
+
+  it("drops the last job's link and details when a different job is imported", async () => {
+    renderPage();
+    await importJob(LINK, "https://jobs.test/1", linked);
+    await importJob(TEXT, "Globex", { company: "Globex", role: "Analyst", description: "SQL" });
+    expect(screen.getByPlaceholderText("Company")).toHaveValue("Globex");
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("");
+    expect(screen.getByPlaceholderText("Location")).toHaveValue("");
+    expect(screen.getByLabelText("Job description")).toHaveValue("SQL");
+  });
+
+  it("keeps a link the user typed when a different job is imported", async () => {
+    renderPage();
+    await importJob(LINK, "https://jobs.test/1", linked);
+    await userEvent.clear(screen.getByPlaceholderText("Job URL"));
+    await userEvent.type(screen.getByPlaceholderText("Job URL"), "https://mine.test/2");
+    await importJob(TEXT, "Globex", { company: "Globex", role: "Analyst", description: "SQL" });
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("https://mine.test/2");
+  });
+
+  it.each([
+    ["the link couldn't be read", { jobUrl: "https://jobs.test/1" }],
+    ["it's the same job", linked],
+  ])("keeps the link when text is pasted after it and %s", async (_, first) => {
+    renderPage();
+    await importJob(LINK, "https://jobs.test/1", first);
+    await importJob(TEXT, "Acme", { company: "Acme", role: "engineer", description: "Full text" });
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("https://jobs.test/1");
+    expect(screen.getByLabelText("Job description")).toHaveValue("Full text");
+  });
+
+  it("drops an Open Jobs link when a different job is imported", async () => {
+    post.mockResolvedValueOnce({ data: { jobUrl: "https://acme.test/1", description: "Java", confidence: 90 } });
+    renderPage({ prefillJob: { company: "Acme", role: "Engineer", location: "NYC", jobUrl: "https://short.test/1" } });
+    await screen.findByDisplayValue("https://acme.test/1");
+    await importJob(TEXT, "Globex", { company: "Globex", role: "Analyst", description: "SQL" });
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("");
+  });
+
+  const KEPT = "We kept your unfinished application.";
+  const company = () => screen.getByPlaceholderText("Company");
+
+  it("keeps an unfinished import, and still knows which details came from it", async () => {
+    renderPage();
+    await importJob(LINK, "https://jobs.test/1", linked);
+    cleanup();
+    renderPage();
+    expect(screen.getByText(KEPT)).toBeInTheDocument();
+    expect(company()).toHaveValue("Acme");
+    await importJob(TEXT, "Globex", { company: "Globex", role: "Analyst" });
+    expect(screen.getByPlaceholderText("Job URL")).toHaveValue("");
+  });
+
+  it("forgets the draft after two days", async () => {
+    renderPage();
+    await fillRequired();
+    cleanup();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 47 * 60 * 60 * 1000);
+    expect(applicationDraft.load("user-1")).not.toBeNull();
+    clock.mockReturnValue(now + 49 * 60 * 60 * 1000);
+    renderPage();
+    clock.mockRestore();
+    expect(company()).toHaveValue("");
+    expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+  });
+
+  it("forgets the draft once the application is created", async () => {
+    post.mockResolvedValue({ data: { id: "42" } });
+    const form = renderPage();
+    await fillRequired();
+    fireEvent.submit(form);
+    await screen.findByText("Detail page");
+    cleanup();
+    renderPage();
+    expect(company()).toHaveValue("");
+  });
+
+  it("starts over", async () => {
+    renderPage();
+    await fillRequired();
+    cleanup();
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(company()).toHaveValue("");
+    cleanup();
+    renderPage();
+    expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+  });
+
+  it("doesn't show one account's draft to another", async () => {
+    renderPage();
+    await fillRequired();
+    cleanup();
+    userId = "user-2";
+    renderPage();
+    expect(company()).toHaveValue("");
+  });
+
+  it("starts with the Open Jobs job, and keeps edits to it after a refresh", async () => {
+    post.mockResolvedValue({ data: { description: "Java", confidence: 50 } });
+    renderPage();
+    await fillRequired();
+    cleanup();
+    const state = { prefillJob: { company: "Globex", role: "Analyst", location: "NYC", jobUrl: "https://short.test/1" } };
+    renderPage(state);
+    expect(company()).toHaveValue("Globex");
+    await screen.findByDisplayValue("Java");
+    await userEvent.type(company(), " Inc");
+    cleanup();
+    renderPage(state);
+    expect(company()).toHaveValue("Globex Inc");
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("shows the server's error next to the field it belongs to", async () => {
