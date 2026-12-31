@@ -18,15 +18,18 @@ public class AttachmentService {
     private final ApplicationService applicationService;
     private final ActivityRepository activityRepository;
     private final R2StorageService r2StorageService;
+    private final FileCleanup fileCleanup;
 
     public AttachmentService(AttachmentRepository attachmentRepository,
             ApplicationService applicationService,
             ActivityRepository activityRepository,
-            R2StorageService r2StorageService) {
+            R2StorageService r2StorageService,
+            FileCleanup fileCleanup) {
         this.attachmentRepository = attachmentRepository;
         this.applicationService = applicationService;
         this.activityRepository = activityRepository;
         this.r2StorageService = r2StorageService;
+        this.fileCleanup = fileCleanup;
     }
 
     @Transactional
@@ -51,6 +54,7 @@ public class AttachmentService {
         R2StorageService.PresignedUploadUrl presigned = r2StorageService.generatePresignedUploadUrl(
                 userId, appId, request.getFileName(), request.getContentType(),
                 request.getSizeBytes());
+        fileCleanup.uploadStarted(presigned.getObjectKey());
 
         return new PresignResponse(presigned.getUploadUrl(), presigned.getObjectKey(), presigned.getExpiresAt());
     }
@@ -68,6 +72,9 @@ public class AttachmentService {
             throw new BadRequestException("Invalid object key");
         }
 
+        if (!fileCleanup.keep(key)) {
+            throw new BadRequestException("The file didn't finish uploading. Please try again");
+        }
         long size = r2StorageService.uploadedSize(key);
         if (size > R2StorageService.MAX_FILE_SIZE) {
             r2StorageService.deleteObject(key);

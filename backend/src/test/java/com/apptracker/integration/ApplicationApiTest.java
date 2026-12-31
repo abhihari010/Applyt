@@ -44,6 +44,7 @@ class ApplicationApiTest extends IntegrationTestBase {
 
     @Autowired ReminderRepository reminders;
     @Autowired NoteRepository notes;
+    @Autowired com.apptracker.service.FileCleanup fileCleanup;
     @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     private User user;
@@ -358,12 +359,12 @@ class ApplicationApiTest extends IntegrationTestBase {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
         when(r2.generatePresignedUploadUrl(eq(user.getId()), eq(app.getId()), eq("cv.pdf"), eq("application/pdf"),
                 eq(1024L)))
-                .thenReturn(new R2StorageService.PresignedUploadUrl("https://r2.test/upload", "key", 123L));
+                .thenReturn(new R2StorageService.PresignedUploadUrl("https://r2.test/upload", key(app, 1), 123L));
 
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")), presignBody("application/pdf", 1024)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.uploadUrl").value("https://r2.test/upload"))
-                .andExpect(jsonPath("$.objectKey").value("key"));
+                .andExpect(jsonPath("$.objectKey").value(key(app, 1)));
     }
 
     @ParameterizedTest
@@ -379,7 +380,7 @@ class ApplicationApiTest extends IntegrationTestBase {
     void presignEnforcesTheSizeLimitBoundary() throws Exception {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
         when(r2.generatePresignedUploadUrl(any(), any(), any(), any(), anyLong()))
-                .thenReturn(new R2StorageService.PresignedUploadUrl("u", "k", 1L));
+                .thenAnswer(call -> new R2StorageService.PresignedUploadUrl("u", java.util.UUID.randomUUID().toString(), 1L));
 
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")),
                 presignBody("application/pdf", R2StorageService.MAX_FILE_SIZE)))
@@ -389,9 +390,19 @@ class ApplicationApiTest extends IntegrationTestBase {
                 .andExpect(status().isBadRequest());
     }
 
+    private String key(ApplicationEntity app, int n) {
+        return "users/" + user.getId() + "/apps/" + app.getId() + "/" + n + "_cv.pdf";
+    }
+
     private org.springframework.test.web.servlet.ResultActions confirm(ApplicationEntity app, int n) throws Exception {
+        fileCleanup.deleteLater(key(app, n)); // Listed, as an upload that was started is.
+        return confirmAgain(app, n);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions confirmAgain(ApplicationEntity app, int n)
+            throws Exception {
         return mvc.perform(withJson(as(user, post(base(app) + "/attachments/confirm")), Map.of(
-                "objectKey", "users/" + user.getId() + "/apps/" + app.getId() + "/" + n + "_cv.pdf",
+                "objectKey", key(app, n),
                 "fileName", "cv.pdf", "contentType", "application/pdf", "sizeBytes", 1024)));
     }
 
@@ -399,7 +410,7 @@ class ApplicationApiTest extends IntegrationTestBase {
     void anApplicationHoldsTenFilesUntilOneIsDeleted() throws Exception {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
         when(r2.generatePresignedUploadUrl(any(), any(), any(), any(), anyLong()))
-                .thenReturn(new R2StorageService.PresignedUploadUrl("u", "k", 1L));
+                .thenAnswer(call -> new R2StorageService.PresignedUploadUrl("u", java.util.UUID.randomUUID().toString(), 1L));
         String id = null;
         for (int i = 0; i < 10; i++) {
             id = json.readTree(confirm(app, i).andExpect(status().isOk()).andReturn().getResponse()
@@ -447,6 +458,47 @@ class ApplicationApiTest extends IntegrationTestBase {
     }
 
     @Test
+    void anUploadIsConfirmedOnlyOnce() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        confirmAgain(app, 1).andExpect(status().isBadRequest()); // Never started
+        confirm(app, 1).andExpect(status().isOk());
+        confirmAgain(app, 1).andExpect(status().isBadRequest());
+
+        fileCleanup.deleteDue();
+        verify(r2, never()).deleteObject(key(app, 1));
+    }
+
+    @Test
+    void anUnfinishedUploadIsDeletedOnceItsHourIsUp() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        when(r2.generatePresignedUploadUrl(any(), any(), any(), any(), anyLong()))
+                .thenReturn(new R2StorageService.PresignedUploadUrl("u", key(app, 1), 1L));
+        mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")), presignBody("application/pdf", 1)))
+                .andExpect(status().isOk());
+
+        fileCleanup.deleteDue();
+        verify(r2, never()).deleteObject(key(app, 1));
+
+        jdbc.sql("UPDATE files_to_delete SET delete_after = now() WHERE object_key = ?").param(key(app, 1)).update();
+        fileCleanup.deleteDue();
+        verify(r2).deleteObject(key(app, 1));
+        confirmAgain(app, 1).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deletingAnApplicationDeletesItsFilesEvenIfStorageFailsAtFirst() throws Exception {
+        ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
+        confirm(app, 1).andExpect(status().isOk());
+        mvc.perform(as(user, delete(base(app)))).andExpect(status().isNoContent());
+
+        org.mockito.Mockito.doThrow(new RuntimeException("r2 down")).doNothing().when(r2).deleteObject(key(app, 1));
+        fileCleanup.deleteDue();
+        fileCleanup.deleteDue();
+        fileCleanup.deleteDue();
+        verify(r2, org.mockito.Mockito.times(2)).deleteObject(key(app, 1));
+    }
+
+    @Test
     void presignNeedsAFileSize() throws Exception {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
         mvc.perform(withJson(as(user, post(base(app) + "/attachments/presign")),
@@ -460,6 +512,7 @@ class ApplicationApiTest extends IntegrationTestBase {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
 
         String key = "users/" + user.getId() + "/apps/" + app.getId() + "/abc_cv.pdf";
+        fileCleanup.deleteLater(key);
         String created = mvc.perform(withJson(as(user, post(base(app) + "/attachments/confirm")), Map.of(
                 "objectKey", key, "fileName", "cv.pdf",
                 "contentType", "application/pdf", "sizeBytes", 1024)))
