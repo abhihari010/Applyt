@@ -42,6 +42,7 @@ class AuthApiTest extends IntegrationTestBase {
     @Autowired VerifyEmailTokenRepository verificationTokens;
     @Autowired NoteRepository notes;
     @Autowired AttachmentRepository attachments;
+    @Autowired com.apptracker.service.FileCleanup fileCleanup;
 
     private ResultActions register(String name, String email, String password) throws Exception {
         return mvc.perform(withJson(post("/api/auth/register"),
@@ -394,11 +395,13 @@ class AuthApiTest extends IntegrationTestBase {
     void deleteAccountStillSucceedsWhenFileStorageFails() throws Exception {
         User user = verifiedUser();
         attachmentOn(applicationOwnedBy(user), "key");
-        doThrow(new RuntimeException("r2 down")).when(r2).deleteObject("key");
+        doThrow(new RuntimeException("r2 down")).doNothing().when(r2).deleteObject("key");
 
         mvc.perform(as(user, delete("/api/auth/account"))).andExpect(status().isOk());
 
         assertThat(users.existsById(user.getId())).isFalse();
+        fileCleanup.deleteDue(); // Tries again later
+        verify(r2, org.mockito.Mockito.times(2)).deleteObject("key");
     }
 
     @Test

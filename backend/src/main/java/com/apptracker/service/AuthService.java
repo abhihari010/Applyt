@@ -37,13 +37,14 @@ public class AuthService {
     private final VerifyEmailTokenRepository emailVerificationTokenRepository;
     private final JdbcClient jdbc;
     private final StripeGateway stripe;
+    private final FileCleanup fileCleanup;
     private final String frontendUrl;
     private final BCryptPasswordEncoder pwEncoder = new BCryptPasswordEncoder();
 
     public AuthService(UserRepository userRepo, AttachmentRepository attachmentRepo,
             EmailService emailService, R2StorageService r2StorageService,
             VerifyEmailTokenRepository emailVerificationTokenRepository,
-            JdbcClient jdbc, StripeGateway stripe,
+            JdbcClient jdbc, StripeGateway stripe, FileCleanup fileCleanup,
             @Value("${app.frontend-url}") String frontendUrl) {
         this.userRepo = userRepo;
         this.attachmentRepo = attachmentRepo;
@@ -52,6 +53,7 @@ public class AuthService {
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
         this.jdbc = jdbc;
         this.stripe = stripe;
+        this.fileCleanup = fileCleanup;
         this.frontendUrl = frontendUrl;
     }
 
@@ -248,7 +250,7 @@ public class AuthService {
                 r2StorageService.deleteObject(attachment.getObjectKey());
             } catch (Exception e) {
                 AppLogger.error("Failed to delete R2 object: " + attachment.getObjectKey(), e);
-                // Continue with deletion even if R2 deletion fails
+                fileCleanup.deleteLater(attachment.getObjectKey());
             }
         }
     }

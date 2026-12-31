@@ -28,12 +28,14 @@ public class ApplicationService {
     private final ApplicationRepository applicationRepository;
     private final ActivityRepository activityRepository;
     private final JdbcClient jdbc;
+    private final FileCleanup fileCleanup;
 
     public ApplicationService(ApplicationRepository applicationRepository,
-            ActivityRepository activityRepository, JdbcClient jdbc) {
+            ActivityRepository activityRepository, JdbcClient jdbc, FileCleanup fileCleanup) {
         this.applicationRepository = applicationRepository;
         this.activityRepository = activityRepository;
         this.jdbc = jdbc;
+        this.fileCleanup = fileCleanup;
     }
 
     @Transactional
@@ -190,6 +192,7 @@ public class ApplicationService {
             throw new UnauthorizedException("You do not have permission to delete this application");
         }
 
+        fileCleanup.deleteFilesOf(appId);
         applicationRepository.delete(app);
     }
 
