@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
@@ -53,8 +53,9 @@ const STATUSES = [
 export default function ApplicationDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<Tab>("details");
+  const [activeTab, setActiveTab] = useState<Tab>(params.get("tab") === "prep" ? "prep" : "details");
   const [fitOpened, setFitOpened] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<any>({});
@@ -369,6 +370,14 @@ export default function ApplicationDetail() {
         </div>
 
         <div className="p-5 sm:p-6">
+          {activeTab === "details" && application.status === "INTERVIEW" && !isEditing && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
+              <p>Interviewing here? Practice likely questions, with your notes and contacts next to them.</p>
+              <button type="button" className="btn-secondary" onClick={() => openTab("prep")}>
+                Get ready
+              </button>
+            </div>
+          )}
           {activeTab === "details" && (
             <DetailsTab
               application={application}
@@ -384,7 +393,7 @@ export default function ApplicationDetail() {
             </div>
           )}
           {activeTab === "prep" && (
-            <PrepTab key={id} applicationId={id!} onOpenFit={() => openTab("fit")} />
+            <PrepTab key={id} applicationId={id!} onOpen={openTab} />
           )}
           {activeTab === "notes" && (
             <NotesTab applicationId={id!} notes={notes} />
