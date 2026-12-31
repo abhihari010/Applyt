@@ -125,6 +125,7 @@ export interface Contact {
   id: string;
   applicationId: string;
   name: string;
+  title?: string;
   email?: string;
   linkedinUrl?: string;
   phone?: string;

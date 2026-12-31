@@ -269,13 +269,16 @@ class ApplicationApiTest extends IntegrationTestBase {
         ApplicationEntity app = app("Acme", "Engineer", ApplicationEntity.Status.APPLIED);
 
         String created = mvc.perform(withJson(as(user, post(base(app) + "/contacts")),
-                Map.of("name", "Riley", "email", "riley@acme.test", "phone", "+1 650-253-0000")))
+                Map.of("name", "Riley", "title", "Recruiter", "linkedinUrl", "https://linkedin.com/in/riley",
+                        "email", "riley@acme.test", "phone", "+1 650-253-0000")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Riley"))
                 .andReturn().getResponse().getContentAsString();
         String id = json.readTree(created).get("id").asText();
 
-        mvc.perform(as(user, get(base(app) + "/contacts"))).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(as(user, get(base(app) + "/contacts"))).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].title").value("Recruiter"))
+                .andExpect(jsonPath("$[0].linkedinUrl").value("https://linkedin.com/in/riley"));
         mvc.perform(as(user, delete(base(app) + "/contacts/" + id))).andExpect(status().isNoContent());
         mvc.perform(as(user, get(base(app) + "/contacts"))).andExpect(jsonPath("$.length()").value(0));
     }
@@ -751,5 +754,7 @@ class ApplicationApiTest extends IntegrationTestBase {
                 .andExpect(status().isBadRequest());
         mvc.perform(withJson(as(user, post(base(app) + "/contacts")), Map.of("name", "Riley", "email", "not-an-email")))
                 .andExpect(status().isBadRequest());
+        mvc.perform(withJson(as(user, post(base(app) + "/contacts")),
+                Map.of("name", "Riley", "linkedinUrl", "javascript:alert(1)"))).andExpect(status().isBadRequest());
     }
 }

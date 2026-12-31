@@ -14,7 +14,7 @@ type ContactForm = {
   title: string;
   email: string;
   phone: string;
-  linkedIn: string;
+  linkedinUrl: string;
 };
 
 export default function ContactsTab({
@@ -29,16 +29,21 @@ export default function ContactsTab({
     title: "",
     email: "",
     phone: "",
-    linkedIn: "",
+    linkedinUrl: "",
   });
 
   const addContactMutation = useMutation({
     mutationFn: async (data: ContactForm) => {
-      await contactsApi.create(applicationId, data);
+      const link = data.linkedinUrl.trim();
+      await contactsApi.create(applicationId, {
+        ...data,
+        // People often paste linkedin.com/in/name, which isn't a link without this.
+        linkedinUrl: link && !link.includes(":") ? `https://${link}` : link,
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["contacts", applicationId] });
-      setForm({ name: "", title: "", email: "", phone: "", linkedIn: "" });
+      setForm({ name: "", title: "", email: "", phone: "", linkedinUrl: "" });
       setError(null);
       setShowForm(false);
     },
@@ -113,8 +118,8 @@ export default function ContactsTab({
           <input
             type="url"
             placeholder="LinkedIn URL"
-            value={form.linkedIn}
-            onChange={(e) => setForm({ ...form, linkedIn: e.target.value })}
+            value={form.linkedinUrl}
+            onChange={(e) => setForm({ ...form, linkedinUrl: e.target.value })}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <div className="flex gap-2">
@@ -134,7 +139,7 @@ export default function ContactsTab({
                   title: "",
                   email: "",
                   phone: "",
-                  linkedIn: "",
+                  linkedinUrl: "",
                 });
               }}
               className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300"
@@ -167,9 +172,9 @@ export default function ContactsTab({
                   3
                 )}-${contact.phone.slice(3, 6)}-${contact.phone.slice(6)}`}</p>
               )}
-              {contact.linkedIn && (
+              {contact.linkedinUrl && (
                 <a
-                  href={contact.linkedIn}
+                  href={contact.linkedinUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-sm text-indigo-600 hover:underline"

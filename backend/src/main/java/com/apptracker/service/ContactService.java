@@ -49,6 +49,7 @@ public class ContactService {
         Contact contact = new Contact();
         contact.setApplicationId(appId);
         contact.setName(request.getName());
+        contact.setTitle(request.getTitle());
         contact.setEmail(request.getEmail());
         contact.setLinkedinUrl(request.getLinkedinUrl());
         contact.setPhone(request.getPhone());

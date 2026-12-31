@@ -17,6 +17,8 @@ public class Contact {
     @Column(nullable = false)
     private String name;
 
+    private String title;
+
     private String email;
 
     @Column(name = "linkedin_url")
@@ -58,6 +60,14 @@ public class Contact {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
     }
 
     public String getEmail() {
