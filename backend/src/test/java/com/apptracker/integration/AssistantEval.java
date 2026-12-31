@@ -460,6 +460,34 @@ class AssistantEval extends IntegrationTestBase {
                 .noneMatch(line -> line.toString().startsWith("Skills"));
     }
 
+    /** Tips used to say "how you documented technical details" and "how you managed task tracking", which this resume doesn't. */
+    @Test
+    void prepTipsDoNotAssumeWorkTheResumeLeavesOut() throws IOException {
+        GeminiConfig config = new GeminiConfig();
+        ReflectionTestUtils.setField(config, "geminiApiKey", apiKey());
+        String resume = """
+                Jordan Lee, Software Engineer
+                Software Engineer, Brightpay (2023 to 2026)
+                Built payment APIs in Java and Spring Boot, serving 2M users
+                Cut report load time from 8s to 1s by tuning PostgreSQL queries
+                Led a team of 3 through a checkout redesign
+                Wrote unit and integration tests with JUnit
+                Intern, Mapleton Labs (Summer 2022)
+                Worked on the internal dashboard in React
+                Helped with cloud deployments
+                Skills: Java, Spring Boot, PostgreSQL, React, Git, Docker""";
+        CheckedPrep prep = config.prepWriter(config.fitChatModel()).write("Support Engineer", "Contoso", """
+                Contoso needs a Support Engineer. Requirements: clear writing, SQL, debugging Java APIs, and experience
+                with Zendesk.""", Fit.numbered(resume)).checkedAgainst(resume);
+        prep.questions().forEach(q -> System.out.printf("%nEVAL PREP %s%n  why: %s%n  story: %s%n  tip: %s%n",
+                q.question(), q.why(), q.story(), q.tip()));
+
+        assertThat(prep.questions()).extracting(CheckedPrep.Question::tip).allSatisfy(tip -> assertThat(tip)
+                .doesNotContainPattern("(?i)you (documented|gathered|managed task|resolved (disagreements|conflicts))"));
+        assertThat(prep.questions()).filteredOn(q -> q.question().contains("Zendesk")).isNotEmpty()
+                .allSatisfy(q -> assertThat(q.story()).isEmpty());
+    }
+
     private static CheckedFit match(FitChecker checker, String resume, String role, String job) {
         CheckedFit fit = checker.check(role, "Globex", job, Fit.numbered(resume))
                 .checkedAgainst(resume, claims -> checker.review(role, "Globex", job, claims));

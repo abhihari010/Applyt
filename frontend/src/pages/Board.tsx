@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
@@ -35,6 +35,7 @@ export default function Board() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [activeId, setActiveId] = useState<number | null>(null);
+  const [toInterview, setToInterview] = useState<any>(null); // Just moved to Interview
   const [searchQuery, setSearchQuery] = useState("");
   const [compactView, setCompactView] = useState(true);
   const [dateRange, setDateRange] = useState("all");
@@ -132,6 +133,11 @@ export default function Board() {
     if (over && active.id !== over.id) {
       const applicationId = active.id as number;
       const newStatus = over.id as string;
+      const moved = applications.find((app: any) => app.id === applicationId);
+      if (moved?.status === newStatus) {
+        setActiveId(null);
+        return;
+      }
 
       queryClient.setQueryData(["applications"], (old: any) => {
         if (!Array.isArray(old)) return old;
@@ -139,7 +145,10 @@ export default function Board() {
           app.id === applicationId ? { ...app, status: newStatus } : app
         );
       });
-      updateStatusMutation.mutate({ id: applicationId, status: newStatus });
+      updateStatusMutation.mutate(
+        { id: applicationId, status: newStatus },
+        { onSuccess: () => setToInterview(newStatus === "INTERVIEW" ? moved : null) },
+      );
     }
 
     setActiveId(null);
@@ -249,6 +258,25 @@ export default function Board() {
               title="No cards match this board"
               description="Adjust search, company, or date filters to see your applications by stage."
             />
+          )}
+
+          {toInterview && (
+            <div
+              role="status"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900"
+            >
+              <p>
+                {toInterview.company} moved to Interview. Practice likely questions, with your notes and contacts next to them.
+              </p>
+              <div className="flex gap-2">
+                <Link to={`/applications/${toInterview.id}?tab=prep`} className="btn-secondary">
+                  Get ready
+                </Link>
+                <button type="button" className="btn-secondary" onClick={() => setToInterview(null)}>
+                  Not now
+                </button>
+              </div>
+            </div>
           )}
 
           <DndContext
