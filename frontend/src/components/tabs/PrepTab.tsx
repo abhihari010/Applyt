@@ -127,7 +127,13 @@ function NotesAndContacts({
           {contacts.data?.map((contact) => (
             <li key={contact.id} className="break-words">
               <p className="font-semibold">{contact.name}</p>
+              {contact.title && <p className="text-neutral-600">{contact.title}</p>}
               {contact.email && <p className="text-neutral-600">{contact.email}</p>}
+              {contact.linkedinUrl && (
+                <a href={contact.linkedinUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                  LinkedIn
+                </a>
+              )}
             </li>
           ))}
         </ul>

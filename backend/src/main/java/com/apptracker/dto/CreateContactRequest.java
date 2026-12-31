@@ -2,14 +2,20 @@ package com.apptracker.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
+import org.hibernate.validator.constraints.URL;
 
 public class CreateContactRequest {
     @NotBlank(message = "Contact name is required")
     private String name;
 
+    private String title;
+
     @Email(message = "Email must be valid")
     private String email;
 
+    @URL(regexp = "^$|^https?://.*", flags = Pattern.Flag.CASE_INSENSITIVE,
+            message = "LinkedIn must be a valid http or https URL")
     private String linkedinUrl;
 
     private String phone;
@@ -23,6 +29,14 @@ public class CreateContactRequest {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
     }
 
     public String getEmail() {
