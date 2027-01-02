@@ -28,8 +28,6 @@ const STATUSES = [
   { id: "REJECTED", label: "Rejected", color: "bg-red-50 text-red-800" },
 ];
 
-const ITEMS_PER_COLUMN = 5;
-
 export default function Board() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -40,12 +38,6 @@ export default function Board() {
   const [compactView, setCompactView] = useState(true);
   const [dateRange, setDateRange] = useState("all");
   const [companyFilter, setCompanyFilter] = useState("");
-  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>(
-    STATUSES.reduce(
-      (acc, status) => ({ ...acc, [status.id]: ITEMS_PER_COLUMN }),
-      {}
-    )
-  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -167,13 +159,6 @@ export default function Board() {
     ? filteredApplications.find((app: any) => app.id === activeId)
     : null;
 
-  const loadMore = (statusId: string) => {
-    setVisibleCounts((prev) => ({
-      ...prev,
-      [statusId]: prev[statusId] + ITEMS_PER_COLUMN,
-    }));
-  };
-
   if (isLoading) {
     return <PageLoader label="Loading board" />;
   }
@@ -294,8 +279,6 @@ export default function Board() {
                   applications={getApplicationsByStatus(status.id)}
                   onCardClick={(id: string) => navigate(`/applications/${id}`)}
                   compactView={compactView}
-                  visibleCount={visibleCounts[status.id]}
-                  onLoadMore={() => loadMore(status.id)}
                 />
               ))}
             </div>
@@ -318,15 +301,10 @@ function Column({
   applications,
   onCardClick,
   compactView,
-  visibleCount,
-  onLoadMore,
 }: any) {
   const { setNodeRef } = useDroppable({
     id: status.id,
   });
-
-  const visibleApps = applications.slice(0, visibleCount);
-  const hasMore = applications.length > visibleCount;
 
   return (
     <section className="surface overflow-hidden">
@@ -345,7 +323,7 @@ function Column({
           compactView ? "max-h-96" : "max-h-[600px]"
         } overflow-y-auto`}
       >
-        {visibleApps.map((application: any) => (
+        {applications.map((application: any) => (
           <DraggableCard
             key={application.id}
             application={application}
@@ -357,14 +335,6 @@ function Column({
           <p className="rounded-lg border border-dashed border-neutral-300 py-8 text-center text-sm text-neutral-500">
             Drop cards here
           </p>
-        )}
-        {hasMore && (
-          <button
-            onClick={onLoadMore}
-            className="btn-secondary w-full"
-          >
-            Load More ({applications.length - visibleCount} remaining)
-          </button>
         )}
       </div>
     </section>
