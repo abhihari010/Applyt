@@ -34,12 +34,13 @@ const OpenJobs = () => {
 
   // Search once the user pauses, not on every letter.
   useEffect(() => {
+    if (searchText.trim() === search) return;
     const timer = setTimeout(() => {
       setSearch(searchText.trim());
       setPage(0);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchText]);
+  }, [searchText, search]);
 
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["open-jobs", page, type, search],
