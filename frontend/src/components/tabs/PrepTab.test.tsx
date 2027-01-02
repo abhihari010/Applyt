@@ -30,7 +30,7 @@ const renderTab = (client = new QueryClient({ defaultOptions: { queries: { retry
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <PrepTab applicationId="app-1" onOpen={onOpen} />
+        <PrepTab applicationId="app-1" company="AT&T" role="C# Developer" onOpen={onOpen} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -58,6 +58,13 @@ it("still shows the questions when notes can't load", async () => {
   renderTab();
   expect(await screen.findByText("1. How do you build APIs?")).toBeInTheDocument();
   expect(await screen.findByText("Couldn't load your notes.")).toBeInTheDocument();
+});
+
+it("links to a search for this company and role", async () => {
+  saved("", "");
+  renderTab();
+  const link = await screen.findByRole("link", { name: "See what candidates report on Google" });
+  expect(new URL(link.getAttribute("href")!).searchParams.get("q")).toBe("AT&T C# Developer interview questions");
 });
 
 it("points to Resume match when the resume or description is missing", async () => {
