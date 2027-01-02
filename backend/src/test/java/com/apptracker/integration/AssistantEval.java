@@ -437,6 +437,27 @@ class AssistantEval extends IntegrationTestBase {
     }
 
     @Test
+    void preparesForTheRoundsTheJobDescribes() throws IOException {
+        GeminiConfig config = new GeminiConfig();
+        ReflectionTestUtils.setField(config, "geminiApiKey", apiKey());
+        String resume = """
+                Jordan Lee
+                Software Engineer Intern, Brightpay (2026)
+                Built payment APIs in Java and Spring Boot""";
+        CheckedPrep prep = config.prepWriter(config.fitChatModel()).write("Backend Engineer, New Grad", "Globex", """
+                Build our payments platform in Java.
+                Our interviews: Coding (50 min), one or two problems in a language you choose.
+                Customer Problem (50 min), you design a feature for a customer's need.""", Fit.numbered(resume))
+                .checkedAgainst(resume);
+        prep.questions().forEach(q -> System.out.printf("%nEVAL PREP %s%n  why: %s%n  story: %s%n  tip: %s%n",
+                q.question(), q.why(), q.story(), q.tip()));
+
+        assertThat(prep.questions()).hasSizeBetween(7, 9);
+        assertThat(prep.questions()).extracting(CheckedPrep.Question::why)
+                .anyMatch(why -> why.startsWith("Coding")).anyMatch(why -> why.startsWith("Customer Problem"));
+    }
+
+    @Test
     void preparesSomeoneChangingCareers() throws IOException {
         GeminiConfig config = new GeminiConfig();
         ReflectionTestUtils.setField(config, "geminiApiKey", apiKey());

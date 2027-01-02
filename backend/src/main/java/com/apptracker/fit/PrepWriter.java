@@ -15,6 +15,10 @@ public interface PrepWriter {
             At least one of those is about an important requirement that the resume doesn't show, if there is one. \
             Then 3 about how they work with people and handle problems, chosen to suit this job and its level. \
             Make each question specific to this job, and ask one thing at a time.
+            If the job description says what its interview rounds are, prepare them for those rounds: ask at least one \
+            question each round would ask, leaving out rounds for another level of experience. Start its why, never the \
+            question itself, with the round's name. This may change how many of each kind you ask, but still write 8. For a \
+            coding round, ask a short coding problem that suits the job. If it doesn't describe its rounds, never guess at them.
             Each line of the resume starts with its number, as in [12]. For each question, point to the lines that hold \
             a story they could tell, by number, at most 3 and the strongest ones. A story is something they did. \
             A list of skills, a job title or a degree alone is not one. Give no lines if nothing they did answers the \

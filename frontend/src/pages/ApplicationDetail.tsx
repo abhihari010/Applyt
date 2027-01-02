@@ -393,7 +393,7 @@ export default function ApplicationDetail() {
             </div>
           )}
           {activeTab === "prep" && (
-            <PrepTab key={id} applicationId={id!} onOpen={openTab} />
+            <PrepTab key={id} applicationId={id!} company={application.company} role={application.role} onOpen={openTab} />
           )}
           {activeTab === "notes" && (
             <NotesTab applicationId={id!} notes={notes} />

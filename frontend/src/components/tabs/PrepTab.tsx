@@ -5,9 +5,13 @@ import GeminiCheck from "./GeminiCheck";
 
 export default function PrepTab({
   applicationId,
+  company,
+  role,
   onOpen,
 }: {
   applicationId: string;
+  company: string;
+  role: string;
   onOpen: (tab: "fit" | "notes" | "contacts") => void;
 }) {
   const { user } = useAuth();
@@ -35,7 +39,15 @@ export default function PrepTab({
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="space-y-6">
         <p className="max-w-2xl text-sm leading-6 text-neutral-700">
-          Get questions this job is likely to bring up, with the parts of your resume you can answer them with.
+          Get questions this job is likely to bring up, with the parts of your resume you can answer them with.{" "}
+          <a
+            href={`https://www.google.com/search?q=${encodeURIComponent(`${company} ${role} interview questions`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline"
+          >
+            See what candidates report on Google
+          </a>
         </p>
         <div>
           <GeminiCheck
