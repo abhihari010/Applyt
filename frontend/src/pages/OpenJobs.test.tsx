@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { jobsApi } from "../api";
 import OpenJobs from "./OpenJobs";
 
@@ -35,6 +35,17 @@ beforeEach(() => {
   vi.mocked(jobsApi.getOpenJobs).mockResolvedValue({
     data: { content: [job], totalElements: 45, totalPages: 3 },
   } as never);
+});
+
+afterEach(() => vi.useRealTimers());
+
+it("stays on the next page when it's clicked right away", async () => {
+  vi.useFakeTimers();
+  renderPage();
+  await act(() => vi.advanceTimersByTimeAsync(50));
+  fireEvent.click(screen.getByText("Next"));
+  await act(() => vi.advanceTimersByTimeAsync(1000)); // Past the search delay
+  expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
 });
 
 it("filters and searches from the first page", async () => {
