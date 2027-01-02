@@ -4,13 +4,14 @@ import Nav from "./Nav";
 
 type AppShellProps = {
   children: ReactNode;
-  maxWidth?: "4xl" | "6xl" | "7xl";
+  maxWidth?: "4xl" | "6xl" | "7xl" | "full";
 };
 
 const maxWidthClass = {
   "4xl": "max-w-4xl",
   "6xl": "max-w-6xl",
   "7xl": "max-w-7xl",
+  full: "max-w-[112rem]",
 };
 
 export function AppShell({ children, maxWidth = "7xl" }: AppShellProps) {
